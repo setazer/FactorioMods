@@ -10,13 +10,55 @@ local BUTTON_NAME = constants.BUTTON_NAME
 local PANEL_NAME = constants.PANEL_NAME
 local SEARCH_NAME = constants.SEARCH_NAME
 local GRID_NAME = constants.GRID_NAME
+local CONTENT_NAME = constants.CONTENT_NAME
 
 local get_state = state.get_state
+
+-- Vanilla service constant: items per row in slot tables (inventory, trash
+-- slots, etc.). The whole recipe grid is ONE table like vanilla; a subgroup
+-- change pads the current row with invisible fillers. Fallback 10 in case
+-- the constant is missing in older 2.0 minors (unknown keys raise).
+local COLUMNS = 10
+pcall(function() COLUMNS = prototypes.utility_constants.inventory_width end)
+-- Vanilla slot_size (style.lua, data stage only — no runtime constant).
+local SLOT_SIZE = 40
 
 -- Vanilla-style tooltip for a choose-elem-button cell.
 local function set_cell_tooltip(cell, recipe_name, quality_name)
     -- "recipe-with-quality" shows the full vanilla recipe tooltip incl. quality.
     cell.elem_tooltip = { type = "recipe-with-quality", name = recipe_name, quality = quality_name }
+end
+
+-- Shared tab styling: dim groups without search matches, highlight selected.
+-- counts may be nil/empty when not searching.
+local function update_tab_styles(tabs, state, counts, searching)
+    for _, tab in ipairs(tabs.children) do
+        if tab.tags and tab.tags.action == "group" then
+            local has_matches = not searching or (counts and counts[tab.tags.group]) ~= nil
+            local style
+            if searching and not has_matches then
+                style = "rh_tab_button_dimmed"
+            elseif tab.tags.group == state.group then
+                style = "rh_tab_button_selected"
+            else
+                style = "rh_tab_button"
+            end
+            tab.style = style
+            tab.enabled = has_matches
+        end
+    end
+end
+
+-- Fresh open: vanilla-like, search state is not preserved and without
+-- "remember quality" the picker starts from Normal.
+local function reset_picker_state(player)
+    local state = get_state(player)
+    state.search = ""
+    state.search_open = false
+    if not quality.quality_unlocked(player.force)
+        or not player.mod_settings["rh-remember-quality"].value then
+        state.quality = "normal"
+    end
 end
 
 local function destroy_guis(player)
@@ -85,7 +127,32 @@ local function build_grid(player, parent)
 
     -- Organize recipes like the vanilla picker: rows per subgroup inside the
     -- selected item group.
-    local recipes = machine.all_machine_recipes(entity)
+    local recipes = machine.all_machine_recipes(entity, player)
+    -- The table must stay tall enough for the LARGEST category (vanilla keeps
+    -- the chooser height fixed), so switching groups does not shrink/rescale
+    -- the view. Rows per group = sum over its subgroups of ceil(n / COLUMNS),
+    -- exactly how the padding below lays them out.
+    local max_rows = 0
+    do
+        local per_group = {} -- group name -> subgroup name -> recipe count
+        for _, recipe in ipairs(recipes) do
+            local g = recipe.group.name
+            local sg = recipe.subgroup.name
+            local counts = per_group[g]
+            if not counts then
+                counts = {}
+                per_group[g] = counts
+            end
+            counts[sg] = (counts[sg] or 0) + 1
+        end
+        for _, counts in pairs(per_group) do
+            local rows_in_group = 0
+            for _, count in pairs(counts) do
+                rows_in_group = rows_in_group + math.ceil(count / COLUMNS)
+            end
+            if rows_in_group > max_rows then max_rows = rows_in_group end
+        end
+    end
     local by_subgroup = {}
     local subgroup_order = {}
     for _, recipe in ipairs(recipes) do
@@ -122,20 +189,25 @@ local function build_grid(player, parent)
         return
     end
 
-    -- Per-subgroup tables with a fixed column count, like Placeables does:
-    -- the table element lays out the grid natively (10 columns = vanilla look).
+    -- Per-subgroup rows in ONE shared table (vanilla approach): subgroup
+    -- changes pad the current row to the full width with invisible fillers,
+    -- so the next subgroup starts on a fresh line.
+    local grid_table = grid.add {
+        type = "table",
+        name = "rh-recipe-table",
+        column_count = COLUMNS,
+        style = "filter_slot_table",
+    }
+    -- Tallest category determines the height, so the grid area (and its
+    -- scrollbar) does not jump when switching groups or searching.
+    grid_table.style.minimal_height = max_rows * SLOT_SIZE
+    local column = 0
     for _, sg in ipairs(subgroup_order) do
         local recipes_in_sg = by_subgroup[sg]
         table.sort(recipes_in_sg, function(a, b)
             if a.order ~= b.order then return a.order < b.order end
             return a.name < b.name
         end)
-        local table = grid.add {
-            type = "table",
-            name = "rh-row-" .. sg,
-            column_count = 10,
-            style = "filter_slot_table",
-        }
         for _, recipe in ipairs(recipes_in_sg) do
             -- No custom tooltip: choose-elem-button shows the vanilla recipe
             -- tooltip (incl. quality) automatically.
@@ -144,7 +216,7 @@ local function build_grid(player, parent)
             -- chooser from opening, so the click stays ours.
             -- NOTE: elem_value must be set AFTER creation — in add{} it is
             -- validated against the default elem_type and gets dropped.
-            local cell = table.add {
+            local cell = grid_table.add {
                 type = "choose-elem-button",
                 name = "rh-recipe-" .. recipe.name,
                 elem_type = "recipe-with-quality",
@@ -158,6 +230,14 @@ local function build_grid(player, parent)
             local q = machine.recipe_quality(recipe, state.quality)
             cell.elem_value = { name = recipe.name, quality = q }
             set_cell_tooltip(cell, recipe.name, q)
+            column = column + 1
+        end
+        -- Pad to the end of the row so the next subgroup starts on a new line.
+        if column % COLUMNS ~= 0 then
+            repeat
+                grid_table.add { type = "empty-widget", style = "rh_slot_filler" }
+                column = column + 1
+            until column % COLUMNS == 0
         end
     end
 end
@@ -216,6 +296,19 @@ local function build_panel(player, detached)
     -- no width, so set it per element.
     panel.style.width = 448
     panel.style.vertically_stretchable = false
+    -- Clamp the window to the screen height like the vanilla picker: its
+    -- engine wrapper squashes the window to the screen (style inspector
+    -- shows maximum_vertical_squash_size) and the inner grid scrolls.
+    -- Our scroll pane is vertically squashable, so a maximal height on the
+    -- panel makes it absorb the difference; title/tabs/quality keep size.
+    -- Styles are in logical px; display_resolution is in physical px.
+    -- 36 px margin at the top AND at the bottom of the screen.
+    local display_resolution = player.display_resolution
+    local display_scale = player.display_scale
+    if display_resolution and display_scale and display_scale > 0 then
+        panel.style.maximal_height =
+            math.max(200, math.floor(display_resolution.height / display_scale) - 72)
+    end
 
     -- Title bar, built like vanilla windows: frame_header_flow (spacing 8,
     -- bottom pad 4) with title label + stretching spacer, search field and
@@ -294,7 +387,7 @@ local function build_panel(player, detached)
     }
     local groups = {}
     local seen = {}
-    for _, recipe in ipairs(machine.all_machine_recipes(entity)) do
+    for _, recipe in ipairs(machine.all_machine_recipes(entity, player)) do
         local g = recipe.group.name
         if not seen[g] then
             seen[g] = true
@@ -307,7 +400,7 @@ local function build_panel(player, detached)
     if not state.group or not seen[state.group] then
         state.group = groups[1] and groups[1].name or nil
     end
-    local counts = machine.group_match_counts(entity, state.search or "")
+    local counts = machine.group_match_counts(entity, player, state.search or "")
     local searching = (state.search or "") ~= ""
     -- Vanilla behavior: auto-switch to the first group with matches.
     if searching and state.group and not counts[state.group] then
@@ -318,37 +411,40 @@ local function build_panel(player, detached)
             end
         end
     end
+    -- NOTE: button styles/enabled are set by update_tab_styles below.
     for _, group in ipairs(groups) do
-        local has_matches = not searching or counts[group.name] ~= nil
-        local style
-        if searching and not has_matches then
-            style = "rh_tab_button_dimmed"
-        elseif state.group == group.name then
-            style = "rh_tab_button_selected"
-        else
-            style = "rh_tab_button"
-        end
         tabs.add {
             type = "sprite-button",
             name = "rh-group-" .. group.name,
             sprite = "item-group/" .. group.name,
             tooltip = { "item-group-name." .. group.name },
             tags = { action = "group", group = group.name },
-            style = style,
-            enabled = has_matches,
         }
     end
+    update_tab_styles(tabs, state, counts, searching)
 
-    local scroll = body.add {
+    -- Content frame under the tabs: vanilla tab_content_frame geometry
+    -- (rh_content_frame = filter_frame padding, no own graphics). The dark
+    -- margin comes from the body frame; the inset border, inner shadow and
+    -- scrollbar well around the grid come from the scroll pane itself.
+    local content = body.add {
+        type = "frame",
+        name = CONTENT_NAME,
+        direction = "vertical",
+        style = "rh_content_frame",
+    }
+    content.style.horizontally_stretchable = true
+
+    local scroll = content.add {
         type = "scroll-pane",
         name = "rh-scroll",
         style = "deep_slots_scroll_pane",
     }
     scroll.vertical_scroll_policy = "auto"
     scroll.horizontal_scroll_policy = "never"
-    -- Vanilla geometry: exactly 10 columns of 40px + 12px outside scrollbar,
-    scroll.style.width = 412
-    scroll.style.height = 600
+    -- Vanilla geometry: exactly 10 columns of 40px, scrollbar outside.
+    scroll.style.width = 400
+    --scroll.style.height = 600
     scroll.add {
         type = "flow",
         name = GRID_NAME,
@@ -408,15 +504,7 @@ local function toggle_panel(player)
     local state = get_state(player)
     state.open = not state.open
     if state.open then
-        -- Fresh open: vanilla-like, search state is not preserved and without
-        -- "remember quality" the picker starts from Normal.
-        state.search = ""
-        state.search_open = false
-        local use_quality = quality.quality_unlocked(player.force)
-        local remember = player.mod_settings["rh-remember-quality"].value
-        if not use_quality or not remember then
-            state.quality = "normal"
-        end
+        reset_picker_state(player)
         local detached = is_detached(player)
         build_panel(player, detached)
         if detached and player.opened == state.entity then
@@ -460,7 +548,7 @@ end
 
 local function get_scroll(player)
     local body = get_body(player)
-    return body and body["rh-scroll"] or nil
+    return body and body[CONTENT_NAME] and body[CONTENT_NAME]["rh-scroll"] or nil
 end
 
 local function get_tabs(player)
@@ -496,13 +584,7 @@ local function set_search_open(player, open)
     if entity and entity.valid then
         local tabs = get_tabs(player)
         if tabs then
-            for _, tab in ipairs(tabs.children) do
-                if tab.tags and tab.tags.action == "group" then
-                    tab.style = (tab.tags.group == state.group)
-                        and "rh_tab_button_selected" or "rh_tab_button"
-                    tab.enabled = true
-                end
-            end
+            update_tab_styles(tabs, state, nil, false)
         end
     end
     local scroll = get_scroll(player)
@@ -533,10 +615,8 @@ local function cycle_quality(player, direction)
 end
 
 return {
-    set_cell_tooltip = set_cell_tooltip,
     destroy_guis = destroy_guis,
     is_detached = is_detached,
-    get_anchor = get_anchor,
     get_scroll = get_scroll,
     get_tabs = get_tabs,
     set_search_open = set_search_open,
@@ -544,8 +624,9 @@ return {
     build_grid = build_grid,
     build_panel = build_panel,
     toggle_panel = toggle_panel,
-    update_quality_row = update_quality_row,
     get_panel = get_panel,
     apply_quality_change = apply_quality_change,
     cycle_quality = cycle_quality,
+    update_tab_styles = update_tab_styles,
+    reset_picker_state = reset_picker_state,
 }

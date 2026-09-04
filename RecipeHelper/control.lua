@@ -4,8 +4,8 @@
 -- optionally at a quality selected with the mouse wheel.
 --
 -- Modules:
---   scripts/constants.lua -- version gates, GUI type map, element names
---   scripts/machine.lua   -- machine/recipe queries
+--   scripts/constants.lua -- GUI element names
+--   scripts/machine.lua   -- machine/recipe queries, recipe-change disposal
 --   scripts/quality.lua   -- quality helpers
 --   scripts/state.lua     -- per-player state and entity binding
 --   scripts/gui.lua       -- picker GUI construction
@@ -43,8 +43,7 @@ script.on_event(defines.events.on_gui_opened, function(event)
     if not player then return end
 
     local entity = event.entity
-    if entity and entity.valid and machine.machine_gui_type(entity)
-        and next(machine.machine_prototype(entity).crafting_categories or {}) then
+    if entity and entity.valid and machine.is_supported(entity) then
         local state = get_state(player)
         if state.entity ~= entity then
             -- Different machine: restore the group last selected for this
@@ -53,7 +52,8 @@ script.on_event(defines.events.on_gui_opened, function(event)
             state.group = state.groups[machine.machine_key(entity)] or nil
         end
         bind_entity(state, entity)
-        state.had_recipe = entity.get_recipe() ~= nil
+        local has_recipe = entity.get_recipe() ~= nil
+        state.had_recipe = has_recipe
         if state.open then
             -- A previous picker may still live as a detached window.
             local screen_panel = player.gui.screen[PANEL_NAME]
@@ -61,7 +61,7 @@ script.on_event(defines.events.on_gui_opened, function(event)
                 screen_panel.destroy()
             end
             local replace = player.mod_settings["rh-replace-pickers"].value
-            if not entity.get_recipe() and replace then
+            if not has_recipe and replace then
                 gui.build_panel(player, true)
                 if player.opened == entity then
                     player.opened = nil
@@ -77,7 +77,7 @@ script.on_event(defines.events.on_gui_opened, function(event)
             gui.build_button(player)
             -- Open our picker right away when the machine has no recipe set
             -- (replaces the need to click the vanilla empty slot).
-            if not entity.get_recipe()
+            if not has_recipe
                 and player.mod_settings["rh-replace-pickers"].value then
                 -- Detached screen window; then dismiss the machine window
                 -- together with the vanilla chooser, leaving our picker as
@@ -137,24 +137,23 @@ script.on_event(defines.events.on_gui_click, function(event)
         state.group = tags.group
         -- Remember the selection per machine type (vanilla behavior).
         state.groups = state.groups or {}
-        if state.entity and state.entity.valid then
-            state.groups[machine.machine_key(state.entity)] = tags.group
+        local entity = state.entity
+        if entity and entity.valid then
+            state.groups[machine.machine_key(entity)] = tags.group
         end
         local panel = gui.get_panel(player)
-        if panel then
+        local tabs = panel and gui.get_tabs(player)
+        if tabs then
             local scroll = gui.get_scroll(player)
             if scroll then
-                -- Re-render tab highlight.
-                local tabs = gui.get_tabs(player)
-                if tabs then
-                    for _, tab in ipairs(tabs.children) do
-                        if tab.tags and tab.tags.action == "group" then
-                            tab.style = (tab.tags.group == state.group)
-                                and "rh_tab_button_selected" or "rh_tab_button"
-                        end
-                    end
-                end
+                -- Re-render tab highlight + grid.
+                gui.update_tab_styles(tabs, state,
+                    machine.group_match_counts(entity, player, state.search or ""),
+                    (state.search or "") ~= "")
                 gui.build_grid(player, scroll)
+                -- Fresh category = grid starts from the top (vanilla picker
+                -- behavior); without this the pane keeps the old offset.
+                scroll.scroll_to_top()
             end
         end
     elseif action == "set-quality" then
@@ -171,6 +170,9 @@ script.on_event(defines.events.on_gui_click, function(event)
             -- Primitive params: positional call (set_recipe(recipe, quality)).
             -- Returns items removed from the machine (e.g. old ingredients).
             local removed = entity.set_recipe(tags.recipe, q)
+            -- Vanilla GUI behavior: removed items go to the player (spill on
+            -- overflow); do the disposal before any early return below.
+            machine.dispose_removed_items(player, removed)
             -- If the picker was detached (empty-machine flow), switch back to
             -- the normal mode: destroy the screen window and open the machine
             -- window; on_gui_opened rebuilds the panel next to it.
@@ -178,26 +180,6 @@ script.on_event(defines.events.on_gui_click, function(event)
                 player.gui.screen[PANEL_NAME].destroy()
                 player.opened = entity
                 return
-            end
-            -- Vanilla behavior: return removed items to the player inventory,
-            -- spill whatever does not fit.
-            for _, item in ipairs(removed or {}) do
-                local inserted = player.insert(item)
-                local left = item.count - inserted
-                if left > 0 then
-                    local rest = {
-                        name = item.name,
-                        count = left,
-                        quality = item.quality or "normal",
-                    }
-                    player.surface.spill_item_stack {
-                        position = player.position,
-                        stack = rest,
-                        enable_looted = true,
-                        force = player.character and player.force or nil,
-                        allow_belts = false,
-                    }
-                end
             end
             state.open = false
             gui.build_button(player)
@@ -218,7 +200,7 @@ script.on_event(defines.events.on_gui_text_changed, function(event)
         local entity = state.entity
         if entity and entity.valid then
             local searching = (state.search or "") ~= ""
-            local counts = machine.group_match_counts(entity, state.search)
+            local counts = machine.group_match_counts(entity, player, state.search)
             local tabs = gui.get_tabs(player)
             if tabs then
                 local current_has_matches = not searching or counts[state.group] ~= nil
@@ -231,21 +213,7 @@ script.on_event(defines.events.on_gui_text_changed, function(event)
                         end
                     end
                 end
-                for _, tab in ipairs(tabs.children) do
-                    if tab.tags and tab.tags.action == "group" then
-                        local has_matches = not searching or counts[tab.tags.group] ~= nil
-                        local style
-                        if searching and not has_matches then
-                            style = "rh_tab_button_dimmed"
-                        elseif tab.tags.group == state.group then
-                            style = "rh_tab_button_selected"
-                        else
-                            style = "rh_tab_button"
-                        end
-                        tab.style = style
-                        tab.enabled = has_matches
-                    end
-                end
+                gui.update_tab_styles(tabs, state, counts, searching)
             end
         end
         gui.build_grid(player, gui.get_scroll(player))
@@ -271,8 +239,7 @@ script.on_event(defines.events.on_tick, function()
         check_opened_on_first_tick = false
         for _, player in ipairs(game.connected_players) do
             local entity = player.opened
-            if entity and entity.valid and machine.machine_gui_type(entity)
-                and next(machine.machine_prototype(entity).crafting_categories or {}) then
+            if entity and entity.valid and machine.is_supported(entity) then
                 local state = get_state(player)
                 bind_entity(state, entity)
                 state.open = false
@@ -298,12 +265,7 @@ script.on_event(defines.events.on_tick, function()
                 -- opened the vanilla chooser: replace both with our detached
                 -- picker (same flow as the empty-machine case).
                 state.open = true
-                state.search = ""
-                state.search_open = false
-                if not quality.quality_unlocked(player.force)
-                    or not player.mod_settings["rh-remember-quality"].value then
-                    state.quality = "normal"
-                end
+                gui.reset_picker_state(player)
                 gui.build_panel(player, true)
                 if player.opened == state.entity then
                     player.opened = nil

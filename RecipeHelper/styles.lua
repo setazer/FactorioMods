@@ -50,6 +50,24 @@ end
 
 local default_dirt = default_glow(default_dirt_color, 0.5)
 
+-- Invisible filler: pads the last row of a subgroup to the full grid width
+-- (utility_constants.inventory_width) so the next subgroup starts on a
+-- fresh line, like the vanilla picker.
+styles["rh_slot_filler"] = {
+  type = "empty_widget_style",
+  size = 40,
+}
+
+-- Content frame under the tabs: vanilla tab_content_frame is "filter_frame
+-- parent + graphical_set redefined" (per the Ctrl+F6 inspector) — it draws no
+-- graphics of its own; the dark margin and the inset look around the grid
+-- come from the body frame and the scroll pane's own graphical_set.
+-- filter_frame provides the 12px side / 8px top-bottom padding.
+styles["rh_content_frame"] = {
+  type = "frame_style",
+  parent = "filter_frame",
+}
+
 -- Group tabs: a table so cells tile the deep slot background exactly like
 -- filter_tabbed_pane.tab_container (deep_slot_background_tiling(71, 72));
 -- column_count = 6 is set on the element (vanilla: up to 6 groups per row).

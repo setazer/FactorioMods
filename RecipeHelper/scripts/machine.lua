@@ -3,8 +3,6 @@
 
 local constants = require("scripts.constants")
 
-local HAS_RECIPE_CATEGORIES = constants.HAS_RECIPE_CATEGORIES
-
 -- entity.type -> defines.relative_gui_type, doubling as the whitelist of
 -- supported machine types. Only assembling machines let the player pick a
 -- recipe: furnaces auto-choose their recipe from the inserted items
@@ -50,6 +48,13 @@ local function machine_key(entity)
     return entity.name
 end
 
+-- A supported machine (real or ghost) that actually has at least one crafting
+-- category; machines with an empty category set have nothing to pick.
+local function is_supported(entity)
+    return machine_gui_type(entity) ~= nil
+        and next(machine_prototype(entity).crafting_categories or {}) ~= nil
+end
+
 local function machine_category_set(entity)
     local categories = {}
     for category in pairs(machine_prototype(entity).crafting_categories or {}) do
@@ -59,18 +64,49 @@ local function machine_category_set(entity)
     return categories
 end
 
--- All recipes craftable by this entity (enabled + not hidden), unsorted.
-local function all_machine_recipes(entity)
+-- 2.1 has LuaRecipe.categories (array); 2.0 only has the single string
+-- .category. LuaObjects raise on unknown keys, so try the 2.1 access and
+-- fall back to the 2.0 one on error. The API shape is decided by the first
+-- probed recipe and cached: it cannot change within a session.
+local has_recipe_categories  -- nil = not probed yet
+local function recipe_categories(recipe)
+    if has_recipe_categories == nil then
+        local ok, categories = pcall(function() return recipe.categories end)
+        has_recipe_categories = ok
+        if not ok then
+            return { recipe.category }
+        end
+        return categories
+    end
+    if has_recipe_categories then
+        return recipe.categories
+    end
+    return { recipe.category }
+end
+
+-- NOTE: The vanilla engine interface setting "Show parameters in selection
+-- lists" (show-parameters-in-selection-lists) is NOT exposed to mods —
+-- LuaSettings only contains mod settings. So parameter recipes are always
+-- shown here, like the vanilla picker with that setting enabled.
+
+-- In the map editor research does not gate the picker: vanilla shows ALL
+-- recipes, so enabled-only filtering must be skipped there.
+local function research_visible(player, recipe)
+    if player and player.controller_type == defines.controllers.editor then
+        return true
+    end
+    return recipe.enabled
+end
+
+-- All recipes craftable by this entity, unsorted. Filtered like the vanilla
+-- picker: enabled (unless the player is in the editor) and not hidden.
+local function all_machine_recipes(entity, player)
     local categories = machine_category_set(entity)
     local result = {}
     for _, recipe in pairs(entity.force.recipes) do
-        if recipe.enabled and not recipe.hidden then
-            -- 2.1 has LuaRecipe.categories (array); 2.0 only has the single
-            -- string .category (see HAS_RECIPE_CATEGORIES in constants.lua).
-            local recipe_categories = HAS_RECIPE_CATEGORIES
-                and recipe.categories
-                or { recipe.category }
-            for _, c in ipairs(recipe_categories) do
+        if not recipe.hidden
+            and research_visible(player, recipe) then
+            for _, c in ipairs(recipe_categories(recipe)) do
                 if categories[c] then
                     result[#result + 1] = recipe
                     break
@@ -108,11 +144,11 @@ local function recipe_quality(recipe, quality_name)
 end
 
 -- Count of search-matching recipes per item group (for tab dimming).
-local function group_match_counts(entity, search)
+local function group_match_counts(entity, player, search)
     local counts = {}
     if search == "" then return counts end
     search = string.lower(search)
-    for _, recipe in ipairs(all_machine_recipes(entity)) do
+    for _, recipe in ipairs(all_machine_recipes(entity, player)) do
         if string.find(string.lower(recipe.name), search, 1, true) then
             counts[recipe.group.name] = (counts[recipe.group.name] or 0) + 1
         end
@@ -120,12 +156,41 @@ local function group_match_counts(entity, search)
     return counts
 end
 
+-- Vanilla GUI behavior for a recipe change (the mod replaces the vanilla
+-- picker, so it must match it): removed items go to the player inventory,
+-- overflow is spilled on the ground next to the player. Trash slots are only
+-- used by the engine when the recipe is set via circuit connection.
+local function dispose_removed_items(player, removed)
+    for _, item in ipairs(removed or {}) do
+        local inserted = player.insert {
+            name = item.name,
+            count = item.count,
+            quality = item.quality or "normal",
+        }
+        local left = item.count - inserted
+        if left > 0 then
+            player.surface.spill_item_stack {
+                position = player.position,
+                stack = {
+                    name = item.name,
+                    count = left,
+                    quality = item.quality or "normal",
+                },
+                enable_looted = true,
+                force = player.force,
+                allow_belts = false,
+            }
+        end
+    end
+end
+
 return {
     machine_gui_type = machine_gui_type,
     machine_prototype = machine_prototype,
     machine_key = machine_key,
-    machine_category_set = machine_category_set,
+    is_supported = is_supported,
     all_machine_recipes = all_machine_recipes,
+    dispose_removed_items = dispose_removed_items,
     recipe_quality = recipe_quality,
     group_match_counts = group_match_counts,
 }
