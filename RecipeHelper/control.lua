@@ -130,11 +130,9 @@ script.on_event(defines.events.on_gui_click, function(event)
         end
     elseif action == "search-toggle" then
         -- Vanilla-style header search: toggling off also clears the query.
-        state.search_open = not (state.search_open or false)
-        if not state.search_open then
-            state.search = ""
-        end
-        gui.build_panel(player, gui.is_detached(player))
+        -- No panel rebuild: the (always created, hidden) field just becomes
+        -- visible / hidden in place, like the vanilla popup.
+        gui.set_search_open(player, not (state.search_open or false))
     elseif action == "group" then
         state.group = tags.group
         -- Remember the selection per machine type (vanilla behavior).
@@ -302,6 +300,10 @@ script.on_event(defines.events.on_tick, function()
                 state.open = true
                 state.search = ""
                 state.search_open = false
+                if not quality.quality_unlocked(player.force)
+                    or not player.mod_settings["rh-remember-quality"].value then
+                    state.quality = "normal"
+                end
                 gui.build_panel(player, true)
                 if player.opened == state.entity then
                     player.opened = nil

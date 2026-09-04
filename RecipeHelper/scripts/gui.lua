@@ -55,15 +55,18 @@ local function build_button(player)
     destroy_guis(player)
 
     if player.mod_settings["rh-show-button"].value then
-        player.gui.relative.add {
+        local button = player.gui.relative.add {
             type = "sprite-button",
             name = BUTTON_NAME,
             sprite = "utility/change_recipe",
             tooltip = { "rh.open-picker" },
             tags = { action = "toggle" },
             anchor = anchor,
-            style = "rh_toggle_button",
+            style = "green_button",
         }
+        -- 40x40 square action button (vanilla green_button is a wide bar).
+        button.style.size = 40
+        button.style.padding = 0
     end
 end
 
@@ -102,17 +105,20 @@ local function build_grid(player, parent)
     end)
 
     if #subgroup_order == 0 then
-        grid.add {
+        local plate = grid.add {
             type = "frame",
             name = "rh-not-found",
             direction = "horizontal",
-            style = "rh_not_found_plate",
-        }.add {
+            style = "negative_message_frame",
+        }
+        local label = plate.add {
             type = "label",
             name = "rh-not-found-label",
             caption = { "rh.nothing-found" },
-            style = "rh_not_found_label",
+            style = "bold_label",
         }
+        label.style.horizontally_stretchable = true
+        label.style.horizontal_align = "center"
         return
     end
 
@@ -128,7 +134,7 @@ local function build_grid(player, parent)
             type = "table",
             name = "rh-row-" .. sg,
             column_count = 10,
-            style = "rh_recipe_table",
+            style = "filter_slot_table",
         }
         for _, recipe in ipairs(recipes_in_sg) do
             -- No custom tooltip: choose-elem-button shows the vanilla recipe
@@ -145,7 +151,7 @@ local function build_grid(player, parent)
                 locked = true,
                 tags = { action = "recipe", recipe = recipe.name },
                 style = (current_recipe_name == recipe.name)
-                    and "rh_recipe_button_selected" or "rh_recipe_button",
+                    and "yellow_slot_button" or "slot_button",
             }
             -- Fluid-only recipes are always shown at "normal": fluids have
             -- no quality, so the quality badge would be meaningless there.
@@ -163,18 +169,17 @@ local function build_panel(player, detached)
     local entity = state.entity
     if not entity or not entity.valid then return end
 
-    -- Normalize stored quality (e.g. leftover "quality-unknown" from older saves).
+    -- Normalize stored quality (e.g. leftover "quality-unknown" from older
+    -- saves). Deliberately does NOT apply the "remember quality" reset here:
+    -- build_panel also runs on in-place rebuilds (search toggle, entity
+    -- rebinding), which must keep the picked quality. That reset happens at
+    -- fresh-open sites (toggle_panel / control.lua) instead.
     local all_qualities = quality.sorted_qualities()
     if not quality.quality_index(all_qualities, state.quality) then
         state.quality = "normal"
     end
 
     local use_quality = quality.quality_unlocked(player.force)
-    -- Without "remember quality" the picker always starts from Normal.
-    local remember = player.mod_settings["rh-remember-quality"].value
-    if not use_quality or not remember then
-        state.quality = "normal"
-    end
 
     local panel
     if detached then
@@ -190,7 +195,7 @@ local function build_panel(player, detached)
             type = "frame",
             name = PANEL_NAME,
             direction = "vertical",
-            style = "rh_panel",
+            style = "frame",
         }
         if old_location then
             panel.location = old_location
@@ -204,15 +209,20 @@ local function build_panel(player, detached)
             name = PANEL_NAME,
             direction = "vertical",
             anchor = anchor,
-            style = "rh_panel",
+            style = "frame",
         }
     end
+    -- Vanilla chooser window is 448 logical px wide; frame style itself has
+    -- no width, so set it per element.
+    panel.style.width = 448
+    panel.style.vertically_stretchable = false
 
     -- Title bar, built like vanilla windows: frame_header_flow (spacing 8,
     -- bottom pad 4) with title label + stretching spacer, search field and
     -- action buttons on the right.
     local title_flow = panel.add {
         type = "flow",
+        name = "rh-title",
         direction = "horizontal",
         style = "frame_header_flow",
     }
@@ -237,7 +247,7 @@ local function build_panel(player, detached)
         text = state.search or "",
         visible = state.search_open or (state.search or "") ~= "",
         tags = { action = "search" },
-        style = "rh_search",
+        style = "search_popup_textfield",
     }
     title_flow.add {
         type = "sprite-button",
@@ -332,15 +342,19 @@ local function build_panel(player, detached)
     local scroll = body.add {
         type = "scroll-pane",
         name = "rh-scroll",
-        style = "rh_grid_scroll",
+        style = "deep_slots_scroll_pane",
     }
     scroll.vertical_scroll_policy = "auto"
     scroll.horizontal_scroll_policy = "never"
+    -- Vanilla geometry: exactly 10 columns of 40px + 12px outside scrollbar,
+    -- 5 visible rows of 40px slots.
+    scroll.style.width = 412
+    scroll.style.height = 200
     scroll.add {
         type = "flow",
         name = GRID_NAME,
         direction = "vertical",
-        style = "rh_grid_flow",
+        style = "packed_vertical_flow",
     }
     build_grid(player, scroll)
 
@@ -353,13 +367,14 @@ local function build_panel(player, detached)
             type = "frame",
             name = "rh-quality-row",
             direction = "horizontal",
-            style = "rh_quality_row",
+            style = "subfooter_frame",
         }
+        row.style.horizontally_stretchable = true
         local inner = row.add {
             type = "flow",
             name = "rh-quality-inner",
             direction = "horizontal",
-            style = "rh_quality_flow",
+            style = "player_input_horizontal_flow",
         }
         inner.add {
             type = "label",
@@ -373,15 +388,19 @@ local function build_panel(player, detached)
             style = "packed_horizontal_flow",
         }
         for _, q in ipairs(quality.sorted_qualities()) do
-            selector.add {
+            local button = selector.add {
                 type = "sprite-button",
                 name = "rh-set-quality-" .. q.name,
                 sprite = "quality/" .. q.name,
                 tooltip = { "quality-name." .. q.name },
                 tags = { action = "set-quality", quality = q.name },
                 style = (state.quality == q.name)
-                    and "rh_quality_button_selected" or "rh_quality_button",
+                    and "yellow_slot_button" or "tool_button",
             }
+            if state.quality == q.name then
+                -- yellow_slot_button is a 40px slot; shrink to quality size.
+                button.style.size = 28
+            end
         end
     end
 end
@@ -390,9 +409,15 @@ local function toggle_panel(player)
     local state = get_state(player)
     state.open = not state.open
     if state.open then
-        -- Fresh open: vanilla-like, search state is not preserved.
+        -- Fresh open: vanilla-like, search state is not preserved and without
+        -- "remember quality" the picker starts from Normal.
         state.search = ""
         state.search_open = false
+        local use_quality = quality.quality_unlocked(player.force)
+        local remember = player.mod_settings["rh-remember-quality"].value
+        if not use_quality or not remember then
+            state.quality = "normal"
+        end
         local detached = is_detached(player)
         build_panel(player, detached)
         if detached and player.opened == state.entity then
@@ -414,8 +439,11 @@ local function update_quality_row(panel, selected_quality)
     if not selector then return end
     for _, button in ipairs(selector.children) do
         if button.tags and button.tags.action == "set-quality" then
-            button.style = (button.tags.quality == selected_quality)
-                and "rh_quality_button_selected" or "rh_quality_button"
+            local selected = (button.tags.quality == selected_quality)
+            button.style = selected and "yellow_slot_button" or "tool_button"
+            if selected then
+                button.style.size = 28
+            end
         end
     end
 end
@@ -439,6 +467,49 @@ end
 local function get_tabs(player)
     local body = get_body(player)
     return body and body["rh-group-tabs"] or nil
+end
+
+-- Vanilla-like search toggle: the field already exists in the header (hidden),
+-- so opening/closing it does NOT rebuild the panel — the popup just shows over
+-- the header, like the vanilla chooser. Re-renders the grid/tabs when needed.
+local function set_search_open(player, open)
+    local state = get_state(player)
+    state.search_open = open
+    if not open then
+        state.search = ""
+    end
+    local panel = get_panel(player)
+    if not panel then return end
+    local title = panel["rh-title"]
+    local search = title and title[SEARCH_NAME]
+    local toggle = title and title["rh-search-toggle"]
+    if toggle then
+        toggle.toggled = open
+    end
+    if search then
+        search.visible = open or (state.search or "") ~= ""
+        if open then
+            search.focus()
+        end
+    end
+    -- Without a query everything matches: restore the tab highlight.
+    local entity = state.entity
+    if entity and entity.valid then
+        local tabs = get_tabs(player)
+        if tabs then
+            for _, tab in ipairs(tabs.children) do
+                if tab.tags and tab.tags.action == "group" then
+                    tab.style = (tab.tags.group == state.group)
+                        and "rh_tab_button_selected" or "rh_tab_button"
+                    tab.enabled = true
+                end
+            end
+        end
+    end
+    local scroll = get_scroll(player)
+    if scroll then
+        build_grid(player, scroll)
+    end
 end
 
 local function apply_quality_change(player)
@@ -470,6 +541,7 @@ return {
     get_panel = get_panel,
     get_scroll = get_scroll,
     get_tabs = get_tabs,
+    set_search_open = set_search_open,
     build_button = build_button,
     build_grid = build_grid,
     build_panel = build_panel,
