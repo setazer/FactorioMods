@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.2.4
+Date: 30. 08. 2026.
+  Changes:
+    - 2.1 Build
+    - Selected category now remembered per-machine-type per-player
+    - No quality for fluid-only output recipies
+---------------------------------------------------------------------------------------------------
 Version: 1.1.4
 Date: 30. 08. 2026.
   Changes:

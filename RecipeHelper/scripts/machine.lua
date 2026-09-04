@@ -82,13 +82,25 @@ local function all_machine_recipes(entity)
 end
 
 -- Quality that makes sense for this recipe. Fluids have no quality in
--- Factorio: they are always consumed and produced at "normal", so a recipe
--- with no item products gains nothing from a higher crafting quality (and
--- would only make the machine burn higher-quality item ingredients). Such
--- recipes are always displayed and set at "normal".
+-- Factorio: they are always consumed and produced at "normal". So:
+-- - a recipe with no item products gains nothing from a higher crafting
+--   quality (and would only make the machine burn higher-quality item
+--   ingredients) — always "normal";
+-- - a recipe whose ingredients are all fluids can never consume anything
+--   above "normal" (fluids are locked to "normal") — capped at "normal" too.
 local function recipe_quality(recipe, quality_name)
+    local has_item_product = false
     for _, product in ipairs(recipe.products) do
         if product.type == "item" then
+            has_item_product = true
+            break
+        end
+    end
+    if not has_item_product then
+        return "normal"
+    end
+    for _, ingredient in ipairs(recipe.ingredients) do
+        if ingredient.type == "item" then
             return quality_name
         end
     end

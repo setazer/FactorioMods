@@ -144,10 +144,10 @@ script.on_event(defines.events.on_gui_click, function(event)
         end
         local panel = gui.get_panel(player)
         if panel then
-            local scroll = panel["rh-scroll"]
+            local scroll = gui.get_scroll(player)
             if scroll then
                 -- Re-render tab highlight.
-                local tabs = panel["rh-group-tabs"]
+                local tabs = gui.get_tabs(player)
                 if tabs then
                     for _, tab in ipairs(tabs.children) do
                         if tab.tags and tab.tags.action == "group" then
@@ -214,14 +214,14 @@ script.on_event(defines.events.on_gui_text_changed, function(event)
     local state = get_state(player)
     state.search = event.text
     local panel = gui.get_panel(player)
-    if panel and panel["rh-scroll"] then
+    if panel and gui.get_scroll(player) then
         -- Dim/disable tabs of groups with no search matches; auto-switch if the
         -- selected group has none (vanilla behavior).
         local entity = state.entity
         if entity and entity.valid then
             local searching = (state.search or "") ~= ""
             local counts = machine.group_match_counts(entity, state.search)
-            local tabs = panel["rh-group-tabs"]
+            local tabs = gui.get_tabs(player)
             if tabs then
                 local current_has_matches = not searching or counts[state.group] ~= nil
                 if searching and not current_has_matches then
@@ -250,7 +250,7 @@ script.on_event(defines.events.on_gui_text_changed, function(event)
                 end
             end
         end
-        gui.build_grid(player, panel["rh-scroll"])
+        gui.build_grid(player, gui.get_scroll(player))
     end
 end)
 

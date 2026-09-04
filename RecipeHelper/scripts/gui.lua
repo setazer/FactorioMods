@@ -162,7 +162,6 @@ local function build_panel(player, detached)
     if not anchor then return end
     local entity = state.entity
     if not entity or not entity.valid then return end
-    destroy_guis(player)
 
     -- Normalize stored quality (e.g. leftover "quality-unknown" from older saves).
     local all_qualities = quality.sorted_qualities()
@@ -179,6 +178,12 @@ local function build_panel(player, detached)
 
     local panel
     if detached then
+        -- Preserve screen position across rebuilds (e.g. search toggle):
+        -- force_auto_center only on the very first open, otherwise the window
+        -- jumps back to the center of the screen.
+        local old_panel = player.gui.screen[PANEL_NAME]
+        local old_location = old_panel and old_panel.location or nil
+        destroy_guis(player)
         -- Independent screen window: survives closing the machine window and
         -- floats above the vanilla chooser backdrop.
         panel = player.gui.screen.add {
@@ -187,8 +192,13 @@ local function build_panel(player, detached)
             direction = "vertical",
             style = "rh_panel",
         }
-        panel.force_auto_center()
+        if old_location then
+            panel.location = old_location
+        else
+            panel.force_auto_center()
+        end
     else
+        destroy_guis(player)
         panel = player.gui.relative.add {
             type = "frame",
             name = PANEL_NAME,
@@ -198,13 +208,13 @@ local function build_panel(player, detached)
         }
     end
 
-    -- Title bar, built like vanilla windows: title label + stretching spacer,
-    -- search field and action button on the right. (No drag_target: our panel
-    -- is a relative GUI anchored to the machine window, and drag targets are
-    -- only allowed for frames in player.gui.screen.)
+    -- Title bar, built like vanilla windows: frame_header_flow (spacing 8,
+    -- bottom pad 4) with title label + stretching spacer, search field and
+    -- action buttons on the right.
     local title_flow = panel.add {
         type = "flow",
         direction = "horizontal",
+        style = "frame_header_flow",
     }
     title_flow.add {
         type = "label",
@@ -246,8 +256,7 @@ local function build_panel(player, detached)
         sprite = "utility/close",
         hovered_sprite = "utility/close",
         clicked_sprite = "utility/close",
-        style = "frame_action_button",
-        tooltip = { "gui.close-instruction" },
+        style = "close_button",
         tags = { action = "close" },
     }
 
@@ -255,12 +264,23 @@ local function build_panel(player, detached)
         search.focus()
     end
 
-    -- Group tabs, like the vanilla picker header.
-    local tabs = panel.add {
-        type = "flow",
+    -- Body: vanilla wraps tabs + scroll + subfooter into inside_deep_frame
+    -- (dark inset frame, tile {17,0}, padding 0) — the whole picker content
+    -- sits inside it, on the filter_frame window.
+    local body = panel.add {
+        type = "frame",
+        name = "rh-body",
+        direction = "vertical",
+        style = "inside_deep_frame",
+    }
+
+    -- Group tabs, like the vanilla picker header: a table so the deep slot
+    -- background tiles per cell (rh_group_table), up to 6 groups per row.
+    local tabs = body.add {
+        type = "table",
         name = "rh-group-tabs",
-        direction = "horizontal",
-        style = "rh_tabs_flow",
+        column_count = 6,
+        style = "rh_group_table",
     }
     local groups = {}
     local seen = {}
@@ -309,7 +329,7 @@ local function build_panel(player, detached)
         }
     end
 
-    local scroll = panel.add {
+    local scroll = body.add {
         type = "scroll-pane",
         name = "rh-scroll",
         style = "rh_grid_scroll",
@@ -324,16 +344,36 @@ local function build_panel(player, detached)
     }
     build_grid(player, scroll)
 
-    -- Quality picker row at the bottom (like the vanilla dialog).
+    -- Quality picker row at the bottom: vanilla subfooter_frame (dark bar,
+    -- 36px) with a label and a packed row of tool_button quality buttons.
+    -- Sits inside the deep body frame, at its bottom (like the vanilla
+    -- subfooter at y = tabbed-pane height).
     if use_quality then
-        local row = panel.add {
-            type = "flow",
+        local row = body.add {
+            type = "frame",
             name = "rh-quality-row",
             direction = "horizontal",
             style = "rh_quality_row",
         }
+        local inner = row.add {
+            type = "flow",
+            name = "rh-quality-inner",
+            direction = "horizontal",
+            style = "rh_quality_flow",
+        }
+        inner.add {
+            type = "label",
+            caption = { "rh.quality-label" },
+            style = "label",
+        }
+        local selector = inner.add {
+            type = "flow",
+            name = "rh-quality-selector",
+            direction = "horizontal",
+            style = "packed_horizontal_flow",
+        }
         for _, q in ipairs(quality.sorted_qualities()) do
-            row.add {
+            selector.add {
                 type = "sprite-button",
                 name = "rh-set-quality-" .. q.name,
                 sprite = "quality/" .. q.name,
@@ -366,9 +406,13 @@ local function toggle_panel(player)
 end
 
 local function update_quality_row(panel, selected_quality)
-    local row = panel["rh-quality-row"]
+    local body = panel["rh-body"]
+    local row = body and body["rh-quality-row"] or nil
     if not row then return end
-    for _, button in ipairs(row.children) do
+    local inner = row["rh-quality-inner"]
+    local selector = inner and inner["rh-quality-selector"]
+    if not selector then return end
+    for _, button in ipairs(selector.children) do
         if button.tags and button.tags.action == "set-quality" then
             button.style = (button.tags.quality == selected_quality)
                 and "rh_quality_button_selected" or "rh_quality_button"
@@ -380,11 +424,28 @@ local function get_panel(player)
     return player.gui.screen[PANEL_NAME] or player.gui.relative[PANEL_NAME]
 end
 
+-- Picker content (tabs, scroll, quality row) lives inside the
+-- inside_deep_frame wrapper ("rh-body").
+local function get_body(player)
+    local panel = get_panel(player)
+    return panel and panel["rh-body"] or nil
+end
+
+local function get_scroll(player)
+    local body = get_body(player)
+    return body and body["rh-scroll"] or nil
+end
+
+local function get_tabs(player)
+    local body = get_body(player)
+    return body and body["rh-group-tabs"] or nil
+end
+
 local function apply_quality_change(player)
     local panel = get_panel(player)
     if not panel then return end
     update_quality_row(panel, get_state(player).quality)
-    local scroll = panel["rh-scroll"]
+    local scroll = get_scroll(player)
     if scroll then
         build_grid(player, scroll)
     end
@@ -406,6 +467,9 @@ return {
     destroy_guis = destroy_guis,
     is_detached = is_detached,
     get_anchor = get_anchor,
+    get_panel = get_panel,
+    get_scroll = get_scroll,
+    get_tabs = get_tabs,
     build_button = build_button,
     build_grid = build_grid,
     build_panel = build_panel,
