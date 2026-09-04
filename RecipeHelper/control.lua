@@ -165,10 +165,14 @@ script.on_event(defines.events.on_gui_click, function(event)
     elseif action == "recipe" then
         local entity = state.entity
         if entity and entity.valid and prototypes.recipe[tags.recipe] then
-            local quality = quality.quality_unlocked(player.force) and state.quality or "normal"
+            local selected = quality.quality_unlocked(player.force) and state.quality or "normal"
+            -- Fluid-only recipes always get "normal": fluid products have no
+            -- quality, so a higher recipe quality would only make the machine
+            -- consume higher-quality item ingredients for nothing.
+            local q = machine.recipe_quality(prototypes.recipe[tags.recipe], selected)
             -- Primitive params: positional call (set_recipe(recipe, quality)).
             -- Returns items removed from the machine (e.g. old ingredients).
-            local removed = entity.set_recipe(tags.recipe, quality)
+            local removed = entity.set_recipe(tags.recipe, q)
             -- If the picker was detached (empty-machine flow), switch back to
             -- the normal mode: destroy the screen window and open the machine
             -- window; on_gui_opened rebuilds the panel next to it.

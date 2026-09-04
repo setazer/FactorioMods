@@ -81,6 +81,20 @@ local function all_machine_recipes(entity)
     return result
 end
 
+-- Quality that makes sense for this recipe. Fluids have no quality in
+-- Factorio: they are always consumed and produced at "normal", so a recipe
+-- with no item products gains nothing from a higher crafting quality (and
+-- would only make the machine burn higher-quality item ingredients). Such
+-- recipes are always displayed and set at "normal".
+local function recipe_quality(recipe, quality_name)
+    for _, product in ipairs(recipe.products) do
+        if product.type == "item" then
+            return quality_name
+        end
+    end
+    return "normal"
+end
+
 -- Count of search-matching recipes per item group (for tab dimming).
 local function group_match_counts(entity, search)
     local counts = {}
@@ -100,5 +114,6 @@ return {
     machine_key = machine_key,
     machine_category_set = machine_category_set,
     all_machine_recipes = all_machine_recipes,
+    recipe_quality = recipe_quality,
     group_match_counts = group_match_counts,
 }

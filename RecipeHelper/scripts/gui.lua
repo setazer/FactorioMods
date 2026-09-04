@@ -147,8 +147,11 @@ local function build_grid(player, parent)
                 style = (current_recipe_name == recipe.name)
                     and "rh_recipe_button_selected" or "rh_recipe_button",
             }
-            cell.elem_value = { name = recipe.name, quality = state.quality }
-            set_cell_tooltip(cell, recipe.name, state.quality)
+            -- Fluid-only recipes are always shown at "normal": fluids have
+            -- no quality, so the quality badge would be meaningless there.
+            local q = machine.recipe_quality(recipe, state.quality)
+            cell.elem_value = { name = recipe.name, quality = q }
+            set_cell_tooltip(cell, recipe.name, q)
         end
     end
 end
