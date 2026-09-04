@@ -1,13 +1,28 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.2.5
+Date: 04. 09. 2026.
+  Bugfixes:
+    - Fixed quality availability for recipies that use only liquids
+  Changes:
+    - 2.1 Build
+    - Updated UI to match vanilla picker more closely
+---------------------------------------------------------------------------------------------------
+Version: 1.1.5
+Date: 04. 09. 2026.
+  Bugfixes:
+    - Fixed quality availability for recipies that use only liquids
+  Changes:
+    - Updated UI to match vanilla picker more closely
+---------------------------------------------------------------------------------------------------
 Version: 1.2.4
-Date: 30. 08. 2026.
+Date: 04. 09. 2026.
   Changes:
     - 2.1 Build
     - Selected category now remembered per-machine-type per-player
     - No quality for fluid-only output recipies
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.4
-Date: 30. 08. 2026.
+Date: 04. 09. 2026.
   Changes:
     - Selected category now remembered per-machine-type per-player
     - No quality for fluid-only output recipies

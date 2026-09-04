@@ -347,9 +347,8 @@ local function build_panel(player, detached)
     scroll.vertical_scroll_policy = "auto"
     scroll.horizontal_scroll_policy = "never"
     -- Vanilla geometry: exactly 10 columns of 40px + 12px outside scrollbar,
-    -- 5 visible rows of 40px slots.
     scroll.style.width = 412
-    scroll.style.height = 200
+    scroll.style.height = 600
     scroll.add {
         type = "flow",
         name = GRID_NAME,
@@ -538,7 +537,6 @@ return {
     destroy_guis = destroy_guis,
     is_detached = is_detached,
     get_anchor = get_anchor,
-    get_panel = get_panel,
     get_scroll = get_scroll,
     get_tabs = get_tabs,
     set_search_open = set_search_open,

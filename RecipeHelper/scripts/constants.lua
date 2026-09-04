@@ -2,7 +2,7 @@
 
 -- The game version this build targets; must match factorio_version in
 -- info.json. Controls version-specific code paths (see below).
-local FACTORIO_VERSION = "2.0"
+local FACTORIO_VERSION = "2.1"
 
 -- 2.1 added LuaRecipe.categories (array); 2.0 only has the single string
 -- .category. LuaObjects raise on unknown keys, so the field must not be
