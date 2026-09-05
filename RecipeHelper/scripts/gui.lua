@@ -55,8 +55,12 @@ local function reset_picker_state(player)
     local state = get_state(player)
     state.search = ""
     state.search_open = false
-    if not quality.quality_unlocked(player.force)
-        or not player.mod_settings["rh-remember-quality"].value then
+    -- The remembered quality survives only when "remember quality" is on AND
+    -- the quality is unlocked for the force; the editor sees all qualities.
+    local editor = player.controller_type == defines.controllers.editor
+    local available = quality.available_qualities(player.force, editor)
+    if not player.mod_settings["rh-remember-quality"].value
+        or not quality.quality_index(available, state.quality) then
         state.quality = "normal"
     end
 end
@@ -250,16 +254,18 @@ local function build_panel(player, detached)
     if not entity or not entity.valid then return end
 
     -- Normalize stored quality (e.g. leftover "quality-unknown" from older
-    -- saves). Deliberately does NOT apply the "remember quality" reset here:
-    -- build_panel also runs on in-place rebuilds (search toggle, entity
-    -- rebinding), which must keep the picked quality. That reset happens at
-    -- fresh-open sites (toggle_panel / control.lua) instead.
-    local all_qualities = quality.sorted_qualities()
-    if not quality.quality_index(all_qualities, state.quality) then
+    -- saves, or a quality that is not unlocked for this force). Deliberately
+    -- does NOT apply the "remember quality" reset here: build_panel also runs
+    -- on in-place rebuilds (search toggle, entity rebinding), which must keep
+    -- the picked quality. That reset happens at fresh-open sites (toggle_panel
+    -- / control.lua) instead.
+    local editor = player.controller_type == defines.controllers.editor
+    local available_qualities = quality.available_qualities(player.force, editor)
+    if not quality.quality_index(available_qualities, state.quality) then
         state.quality = "normal"
     end
 
-    local use_quality = quality.quality_unlocked(player.force)
+    local use_quality = editor or quality.quality_unlocked(player.force)
 
     local panel
     if detached then
@@ -471,9 +477,15 @@ local function build_panel(player, detached)
             direction = "horizontal",
             style = "player_input_horizontal_flow",
         }
+        -- Hint tooltip on the label; the ⓘ marker is colored text in the
+        -- vanilla info_label style (blue, like RecipeBook's section counts).
+        -- Rich text [img=...] would render at the sprite prototype's fixed
+        -- (too large) size, and a separate sprite element can't be scaled
+        -- down either.
         inner.add {
             type = "label",
-            caption = { "rh.quality-label" },
+            caption = { "", { "rh.quality-label" }, "  [font=default-tiny-bold][img=info_no_border][/font]" },
+            tooltip = { "rh.quality-cycle-hint" },
             style = "label",
         }
         local selector = inner.add {
@@ -482,7 +494,7 @@ local function build_panel(player, detached)
             direction = "horizontal",
             style = "packed_horizontal_flow",
         }
-        for _, q in ipairs(quality.sorted_qualities()) do
+        for _, q in ipairs(available_qualities) do
             local button = selector.add {
                 type = "sprite-button",
                 name = "rh-set-quality-" .. q.name,
@@ -605,7 +617,11 @@ end
 
 local function cycle_quality(player, direction)
     local state = get_state(player)
-    local qualities = quality.sorted_qualities()
+    -- Wheel cycles only through qualities unlocked for the force
+    -- (all of them in the editor).
+    local qualities = quality.available_qualities(
+        player.force,
+        player.controller_type == defines.controllers.editor)
     local index = quality.quality_index(qualities, state.quality) or 1
     -- No wrap-around: clamp at the bottom (normal) and top (highest quality).
     local new_index = index + direction

@@ -157,8 +157,14 @@ script.on_event(defines.events.on_gui_click, function(event)
             end
         end
     elseif action == "set-quality" then
-        state.quality = tags.quality
-        gui.apply_quality_change(player)
+        -- Buttons only exist for available qualities; the guard is defensive
+        -- (stale tags, scripted clicks).
+        if quality.quality_available(
+                player.force, tags.quality,
+                player.controller_type == defines.controllers.editor) then
+            state.quality = tags.quality
+            gui.apply_quality_change(player)
+        end
     elseif action == "recipe" then
         local entity = state.entity
         if entity and entity.valid and prototypes.recipe[tags.recipe] then
