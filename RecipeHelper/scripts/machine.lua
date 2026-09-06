@@ -1,7 +1,6 @@
 -- Machine and recipe queries: supported entity types, crafting categories,
 -- craftable recipe selection and search helpers.
 
-local constants = require("scripts.constants")
 
 -- entity.type -> defines.relative_gui_type, doubling as the whitelist of
 -- supported machine types. Only assembling machines let the player pick a
@@ -17,6 +16,8 @@ local GUI_TYPES = {
 -- ("most functions on LuaEntity also work on ghosts" -- LuaEntity docs).
 -- player.opened can be any open GUI (equipment grid, gui element, ...), so
 -- anything that is not a LuaEntity is not a supported machine.
+--- @param entity any player.opened etc. may be any GUI object.
+--- @return defines.relative_gui_type|nil
 local function machine_gui_type(entity)
     if entity.object_name ~= "LuaEntity" then
         return nil
@@ -32,6 +33,8 @@ local function machine_gui_type(entity)
 end
 
 -- LuaEntityPrototype of a machine, real or ghost.
+--- @param entity LuaEntity
+--- @return LuaEntityPrototype
 local function machine_prototype(entity)
     if entity.type == "entity-ghost" then
         return entity.ghost_prototype
@@ -55,6 +58,8 @@ local function is_supported(entity)
         and next(machine_prototype(entity).crafting_categories or {}) ~= nil
 end
 
+--- @param entity LuaEntity
+--- @return table<string, boolean> Category name -> true.
 local function machine_category_set(entity)
     local categories = {}
     for category in pairs(machine_prototype(entity).crafting_categories or {}) do
@@ -68,7 +73,11 @@ end
 -- .category. LuaObjects raise on unknown keys, so try the 2.1 access and
 -- fall back to the 2.0 one on error. The API shape is decided by the first
 -- probed recipe and cached: it cannot change within a session.
+--- @type boolean|nil
 local has_recipe_categories  -- nil = not probed yet
+
+--- @param recipe LuaRecipe
+--- @return string[] Crafting category names.
 local function recipe_categories(recipe)
     if has_recipe_categories == nil then
         local ok, categories = pcall(function() return recipe.categories end)
@@ -91,6 +100,9 @@ end
 
 -- In the map editor research does not gate the picker: vanilla shows ALL
 -- recipes, so enabled-only filtering must be skipped there.
+--- @param player LuaPlayer|nil
+--- @param recipe LuaRecipe
+--- @return boolean
 local function research_visible(player, recipe)
     if player and player.controller_type == defines.controllers.editor then
         return true
@@ -100,6 +112,9 @@ end
 
 -- All recipes craftable by this entity, unsorted. Filtered like the vanilla
 -- picker: enabled (unless the player is in the editor) and not hidden.
+--- @param entity LuaEntity
+--- @param player LuaPlayer|nil
+--- @return LuaRecipe[]
 local function all_machine_recipes(entity, player)
     local categories = machine_category_set(entity)
     local result = {}
@@ -124,6 +139,9 @@ end
 --   ingredients) — always "normal";
 -- - a recipe whose ingredients are all fluids can never consume anything
 --   above "normal" (fluids are locked to "normal") — capped at "normal" too.
+--- @param recipe LuaRecipe
+--- @param quality_name string Requested QualityID.
+--- @return string QualityID to actually use for this recipe.
 local function recipe_quality(recipe, quality_name)
     local has_item_product = false
     for _, product in ipairs(recipe.products) do
@@ -144,6 +162,10 @@ local function recipe_quality(recipe, quality_name)
 end
 
 -- Count of search-matching recipes per item group (for tab dimming).
+--- @param entity LuaEntity
+--- @param player LuaPlayer|nil
+--- @param search string Lowercase query.
+--- @return table<string, integer> Item group name -> match count.
 local function group_match_counts(entity, player, search)
     local counts = {}
     if search == "" then return counts end
@@ -160,6 +182,8 @@ end
 -- picker, so it must match it): removed items go to the player inventory,
 -- overflow is spilled on the ground next to the player. Trash slots are only
 -- used by the engine when the recipe is set via circuit connection.
+--- @param player LuaPlayer
+--- @param removed ItemWithQualityCount[]|nil What set_recipe returned.
 local function dispose_removed_items(player, removed)
     for _, item in ipairs(removed or {}) do
         local inserted = player.insert {

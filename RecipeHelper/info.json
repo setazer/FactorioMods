@@ -1,9 +1,9 @@
 {
   "name": "RecipeHelper",
-  "version": "1.1.7",
+  "version": "1.2.7",
   "title": "Recipe Helper",
   "description": "One-less-click recipe selection for crafting machines after quality is researched.",
   "author": "SetazeR",
-  "factorio_version": "2.0",
+  "factorio_version": "2.1",
   "dependencies": ["base >= 2.0.0", "quality >= 2.0.0"]
 }

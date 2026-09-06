@@ -1,6 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.2.7
+Date: 06. 09. 2026.
+  Changes:
+    - Added hint for Alt+Scroll
+    - 2.1 Build
+  Bugfixes:
+    - Fixed quality availability for unresearched tiers
+---------------------------------------------------------------------------------------------------
 Version: 1.1.7
-Date: 05. 09. 2026.
+Date: 06. 09. 2026.
   Changes:
     - Added hint for Alt+Scroll
   Bugfixes:

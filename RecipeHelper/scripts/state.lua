@@ -2,6 +2,23 @@
 
 local machine = require("scripts.machine")
 
+--- Per-player picker state, persisted in storage.players[player.index].
+--- @class RhPlayerState
+--- @field quality string QualityID currently selected in the picker.
+--- @field search string Lowercase search query ("" = not searching).
+--- @field search_open boolean Is the search field popup visible.
+--- @field open boolean Is the picker panel open.
+--- @field group string|nil Last selected recipe group name (current session).
+--- @field had_recipe boolean Did the bound machine have a recipe at open time
+--- (tracks the vanilla-chooser-cleared-recipe transition in on_tick).
+--- @field entity LuaEntity|nil Bound machine (real entity or entity-ghost).
+--- @field entity_signature {surface: LuaSurface, name: string, position: MapPosition}|nil
+--- Snapshot of the bound entity for rebinding after bots replace a ghost
+--- (or a rebuilt entity) with the real thing without on_gui_opened.
+--- @field groups table<string, string> Machine prototype name -> last selected
+--- recipe group name (vanilla picker-like per-machine-type memory).
+--- @param player LuaPlayer
+--- @return RhPlayerState
 local function get_state(player)
     storage.players = storage.players or {}
     local state = storage.players[player.index]
@@ -10,7 +27,7 @@ local function get_state(player)
             quality = "normal",
             search = "",
             search_open = false,
-            open = false,
+            window_open = false,
             had_recipe = false,
             entity = nil,
             -- Last selected recipe group per machine prototype name, like the
@@ -22,9 +39,8 @@ local function get_state(player)
     return state
 end
 
--- Remember enough about the bound entity to find its replacement later.
--- Ghosts are consumed when bots construct them: the ghost dies, the built
--- entity takes its place (same prototype name and position).
+--- @param state RhPlayerState
+--- @param entity LuaEntity
 local function bind_entity(state, entity)
     state.entity = entity
     if entity.valid then
@@ -36,11 +52,13 @@ local function bind_entity(state, entity)
     end
 end
 
--- The GUI's entity may have been replaced while its window stayed open:
--- bots construct a ghost -> the game silently swaps the window to the real
--- entity (no on_gui_opened) and the ghost dies. Rebind to the actually
--- opened entity; the built-entity event handlers cover the detached case
--- (no open window) by matching the recorded ghost signature.
+--- The GUI's entity may have been replaced while its window stayed open:
+--- bots construct a ghost -> the game silently swaps the window to the real
+--- entity (no on_gui_opened) and the ghost dies. Rebind to the actually
+--- opened entity; the built-entity event handlers cover the detached case
+--- (no open window) by matching the recorded ghost signature.
+--- @param player LuaPlayer
+--- @return LuaEntity|nil Supported machine entity, or nil if none is open.
 local function resolve_entity(player)
     local state = get_state(player)
     local entity = state.entity
