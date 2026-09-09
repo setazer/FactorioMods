@@ -33,6 +33,13 @@ script.on_event(defines.events.on_gui_opened, function(event)
     local player = game.get_player(event.player_index)
     if not player then return end
 
+    -- player.opened = our detached window (Esc/E close binding) fires this
+    -- event with element set; that is not a machine GUI open.
+    local element = event.element
+    if element and element.valid and element.name == "rh-window" then
+        return
+    end
+
     local entity = event.entity
     if entity and entity.valid and machine.is_supported(entity) then
         local state = get_state(player)
@@ -51,10 +58,9 @@ script.on_event(defines.events.on_gui_opened, function(event)
             end
             local replace = player.mod_settings["rh-replace-pickers"].value
             if not has_recipe and replace then
+                -- build_window also binds the window to player.opened, which
+                -- dismisses the machine window in the same step.
                 gui.build_window(player, true)
-                if player.opened == entity then
-                    player.opened = nil
-                end
             else
                 -- Recipe picked (or replacement disabled): reopen with just
                 -- the toggle button, not an already-expanded panel.
@@ -68,14 +74,11 @@ script.on_event(defines.events.on_gui_opened, function(event)
             -- (replaces the need to click the vanilla empty slot).
             if not has_recipe
                 and player.mod_settings["rh-replace-pickers"].value then
-                -- Detached screen window; then dismiss the machine window
-                -- together with the vanilla chooser, leaving our picker as
-                -- a separate window.
+                -- Detached screen window; binding it to player.opened (for
+                -- Esc/E close) also dismisses the machine window together
+                -- with the vanilla chooser.
                 state.window_open = true
                 gui.build_window(player, true)
-                if player.opened == entity then
-                    player.opened = nil
-                end
             end
         end
     else
@@ -92,9 +95,11 @@ script.on_event(defines.events.on_gui_closed, function(event)
     if player.gui.screen["rh-window"] then
         if event.element ~= nil and event.element.valid
             and event.element.name == "rh-window" then
-            -- The player closed our own window.
+            -- The player closed our own window (Esc/E or the close button):
+            -- destroy it and leave the toggle button, like the X path.
             state.window_open = false
             gui.destroy_guis(player)
+            gui.build_side_window_button(player)
         end
         return
     end
@@ -110,9 +115,16 @@ script.on_event(defines.events.on_gui_click, function(event)
     local action = tags.action
 
     if action == "close" then
-        state.window_open = false
-        gui.destroy_guis(player)
-        gui.build_side_window_button(player)
+        local panel = gui.get_panel(player)
+        if panel and player.opened == panel then
+            -- Detached window: hand the close to the engine so on_gui_closed
+            -- performs the cleanup (X behaves like vanilla Esc/E).
+            player.opened = nil
+        else
+            state.window_open = false
+            gui.destroy_guis(player)
+            gui.build_side_window_button(player)
+        end
     elseif action == "toggle" then
         if resolve_entity(player) then
             gui.toggle_panel(player)
@@ -179,7 +191,9 @@ script.on_event(defines.events.on_gui_click, function(event)
             -- the normal mode: destroy the screen window and open the machine
             -- window; on_gui_opened rebuilds the panel next to it.
             if player.gui.screen["rh-window"] then
-                player.gui.screen["rh-window"].destroy()
+                -- Switching from the detached picker back to the machine
+                -- window: the write asks our window to close (cleanup runs in
+                -- on_gui_closed); on_gui_opened rebuilds the panel next to it.
                 player.opened = entity
                 return
             end
@@ -224,14 +238,16 @@ end)
 
 script.on_event("rh-wheel-up", function(event)
     local player = game.get_player(event.player_index)
-    if player and get_state(player).open then
+    -- state.open never existed as an assigned field; the actual "picker is
+    -- visible" signal is the presence of the panel element.
+    if player and gui.get_panel(player) then
         gui.cycle_quality(player, 1) -- scroll up = higher quality
     end
 end)
 
 script.on_event("rh-wheel-down", function(event)
     local player = game.get_player(event.player_index)
-    if player and get_state(player).open then
+    if player and gui.get_panel(player) then
         gui.cycle_quality(player, -1) -- scroll down = lower quality
     end
 end)
@@ -268,10 +284,9 @@ script.on_event(defines.events.on_tick, function()
                 -- picker
                 state.window_open = true
                 gui.reset_picker_state(player)
+                -- build_window binds the window to player.opened (Esc/E close)
+                -- and dismisses the machine window with the vanilla chooser.
                 gui.build_window(player, true)
-                if player.opened == state.entity then
-                    player.opened = nil
-                end
             end
             state.had_recipe = has_recipe
         end

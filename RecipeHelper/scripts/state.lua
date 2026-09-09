@@ -7,7 +7,7 @@ local machine = require("scripts.machine")
 --- @field quality string QualityID currently selected in the picker.
 --- @field search string Lowercase search query ("" = not searching).
 --- @field search_open boolean Is the search field popup visible.
---- @field open boolean Is the picker panel open.
+--- @field window_open boolean Is the picker panel/window open.
 --- @field group string|nil Last selected recipe group name (current session).
 --- @field had_recipe boolean Did the bound machine have a recipe at open time
 --- (tracks the vanilla-chooser-cleared-recipe transition in on_tick).

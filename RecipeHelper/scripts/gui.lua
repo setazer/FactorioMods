@@ -492,6 +492,13 @@ local function build_window(player, detached)
             end
         end
     end
+
+    if detached then
+        -- Vanilla-like closing: binding the window to player.opened makes the
+        -- engine ask it to close (fires on_gui_closed) on Esc/E. Writing also
+        -- dismisses the machine window that was open underneath.
+        player.opened = window
+    end
 end
 
 --- @param player LuaPlayer
@@ -500,11 +507,9 @@ local function toggle_panel(player)
     state.window_open = not state.window_open
     if state.window_open then
         reset_picker_state(player)
-        local detached = is_detached(player)
-        build_window(player, detached)
-        if detached and player.opened == state.entity then
-            player.opened = nil
-        end
+        -- build_window binds a detached window to player.opened (Esc/E close),
+        -- which also dismisses the machine window underneath.
+        build_window(player, is_detached(player))
     else
         build_side_window_button(player)
     end
