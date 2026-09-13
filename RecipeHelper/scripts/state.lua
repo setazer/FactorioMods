@@ -11,6 +11,9 @@ local machine = require("scripts.machine")
 --- @field group string|nil Last selected recipe group name (current session).
 --- @field had_recipe boolean Did the bound machine have a recipe at open time
 --- (tracks the vanilla-chooser-cleared-recipe transition in on_tick).
+--- @field circuit_recipe boolean Was the machine's recipe set from the circuit
+--- network on the previous tick (tracks turning the circuit control off with
+--- no recipe set: vanilla then opens its picker, which we replace).
 --- @field entity LuaEntity|nil Bound machine (real entity or entity-ghost).
 --- @field entity_signature {surface: LuaSurface, name: string, position: MapPosition}|nil
 --- Snapshot of the bound entity for rebinding after bots replace a ghost
@@ -29,6 +32,7 @@ local function get_state(player)
             search_open = false,
             window_open = false,
             had_recipe = false,
+            circuit_recipe = false,
             entity = nil,
             -- Last selected recipe group per machine prototype name, like the
             -- vanilla picker (states from older saves get it lazily).

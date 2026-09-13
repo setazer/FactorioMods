@@ -32,6 +32,23 @@ local function machine_gui_type(entity)
     return nil
 end
 
+-- True when the machine's recipe is set from the circuit network (vanilla
+-- then blocks the change-recipe button; a blocked recipe change with items
+-- still inside leaves the machine without a recipe until it is emptied).
+-- Only assembling machines support this (our GUI_TYPES), but the control
+-- behavior of other machines would raise on the unknown field, hence the
+-- object_name guard.
+--- @param entity LuaEntity
+--- @return boolean
+local function is_recipe_circuit_controlled(entity)
+    if entity.object_name ~= "LuaEntity" then return false end
+    local cb = entity.get_control_behavior()
+    return cb ~= nil
+        and cb.object_name == "LuaAssemblingMachineControlBehavior"
+        and cb.circuit_set_recipe == true
+        or false
+end
+
 -- LuaEntityPrototype of a machine, real or ghost.
 --- @param entity LuaEntity
 --- @return LuaEntityPrototype
@@ -213,6 +230,7 @@ return {
     machine_prototype = machine_prototype,
     machine_key = machine_key,
     is_supported = is_supported,
+    is_recipe_circuit_controlled = is_recipe_circuit_controlled,
     all_machine_recipes = all_machine_recipes,
     dispose_removed_items = dispose_removed_items,
     recipe_quality = recipe_quality,

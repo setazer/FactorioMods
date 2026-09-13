@@ -116,6 +116,13 @@ local function build_side_window_button(player)
         }
         button.style.size = 40
         button.style.padding = 0
+        -- Vanilla parity: with the recipe set from the circuit network the
+        -- change-recipe button is blocked (and a blocked change with items
+        -- still inside leaves the machine without a recipe until emptied).
+        if state.entity and state.entity.valid
+            and machine.is_recipe_circuit_controlled(state.entity) then
+            button.enabled = false
+        end
     end
 end
 
@@ -466,7 +473,7 @@ local function build_window(player, detached)
         -- down either.
         inner.add {
             type = "label",
-            caption = { "", { "rh.quality-label" }, "  [font=default-tiny-bold][img=info_no_border][/font]" },
+            caption = { "", { "rh.quality-label" }, " [img=info]" },
             tooltip = { "rh.quality-cycle-hint" },
             style = "label",
         }

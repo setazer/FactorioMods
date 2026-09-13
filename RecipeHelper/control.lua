@@ -50,6 +50,7 @@ script.on_event(defines.events.on_gui_opened, function(event)
         bind_entity(state, entity)
         local has_recipe = entity.get_recipe() ~= nil
         state.had_recipe = has_recipe
+        state.circuit_recipe = machine.is_recipe_circuit_controlled(entity)
         if state.window_open then
             -- A previous picker may still live as a detached window.
             local screen_panel = player.gui.screen["rh-window"]
@@ -57,7 +58,8 @@ script.on_event(defines.events.on_gui_opened, function(event)
                 screen_panel.destroy()
             end
             local replace = player.mod_settings["rh-replace-pickers"].value
-            if not has_recipe and replace then
+            if not has_recipe and replace
+                and not machine.is_recipe_circuit_controlled(entity) then
                 -- build_window also binds the window to player.opened, which
                 -- dismisses the machine window in the same step.
                 gui.build_window(player, true)
@@ -71,9 +73,12 @@ script.on_event(defines.events.on_gui_opened, function(event)
         else
             gui.build_side_window_button(player)
             -- Open our picker right away when the machine has no recipe set
-            -- (replaces the need to click the vanilla empty slot).
+            -- (replaces the need to click the vanilla empty slot); machines
+            -- with the recipe controlled via circuitry behave like vanilla:
+            -- the plain machine interface, no picker.
             if not has_recipe
-                and player.mod_settings["rh-replace-pickers"].value then
+                and player.mod_settings["rh-replace-pickers"].value
+                and not machine.is_recipe_circuit_controlled(entity) then
                 -- Detached screen window; binding it to player.opened (for
                 -- Esc/E close) also dismisses the machine window together
                 -- with the vanilla chooser.
@@ -126,7 +131,11 @@ script.on_event(defines.events.on_gui_click, function(event)
             gui.build_side_window_button(player)
         end
     elseif action == "toggle" then
-        if resolve_entity(player) then
+        -- Circuit-controlled machines have the picker fully blocked, like the
+        -- vanilla change-recipe button (also covers a stale enabled button:
+        -- the lock was set while the button was already on screen).
+        local entity = resolve_entity(player)
+        if entity and not machine.is_recipe_circuit_controlled(entity) then
             gui.toggle_panel(player)
         end
     elseif action == "search-toggle" then
@@ -262,6 +271,7 @@ script.on_event(defines.events.on_tick, function()
                 bind_entity(state, entity)
                 state.window_open = false
                 state.had_recipe = entity.get_recipe() ~= nil
+                state.circuit_recipe = machine.is_recipe_circuit_controlled(entity)
                 gui.build_side_window_button(player)
             end
         end
@@ -278,17 +288,38 @@ script.on_event(defines.events.on_tick, function()
             and player.opened == state.entity
             and player.mod_settings["rh-replace-pickers"].value then
             local has_recipe = state.entity.get_recipe() ~= nil
-            if not has_recipe and state.had_recipe then
+            local circuit = machine.is_recipe_circuit_controlled(state.entity)
+            -- Keep the toggle button in sync with the vanilla circuit lock:
+            -- it may change while the machine window stays open (the button is
+            -- only (re)built on GUI open). Rebuild when it went stale.
+            local button = player.gui.relative["rh-toggle-button"]
+            if button then
+                if button.enabled == circuit then
+                    button.enabled = not circuit
+                end
+            end
+            if not has_recipe and state.had_recipe and not circuit then
                 -- The vanilla change-recipe button just cleared the recipe and
                 -- opened the vanilla chooser: replace both with our detached
-                -- picker
+                -- picker. Circuit-controlled machines are excluded: a "cleared"
+                -- recipe there means the change is blocked by leftovers, the
+                -- picker must not open.
                 state.window_open = true
                 gui.reset_picker_state(player)
                 -- build_window binds the window to player.opened (Esc/E close)
                 -- and dismisses the machine window with the vanilla chooser.
                 gui.build_window(player, true)
+            elseif not has_recipe and state.circuit_recipe and not circuit then
+                -- "Set recipe" circuit mode was just turned off on a machine
+                -- with no recipe set (none was set, or the change was blocked
+                -- by leftovers): vanilla opens its picker in response --
+                -- replace it with ours, like the cleared-recipe case above.
+                state.window_open = true
+                gui.reset_picker_state(player)
+                gui.build_window(player, true)
             end
             state.had_recipe = has_recipe
+            state.circuit_recipe = circuit
         end
     end
 end)
@@ -317,6 +348,7 @@ local function on_entity_built(event)
                 and math.abs(sig.position.y - built.position.y) < 0.01 then
                 bind_entity(state, built)
                 state.had_recipe = built.get_recipe() ~= nil
+                state.circuit_recipe = machine.is_recipe_circuit_controlled(built)
                 if state.window_open then
                     -- Re-render the open picker against the real entity.
                     gui.build_window(player, gui.is_detached(player))
