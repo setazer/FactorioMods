@@ -105,7 +105,36 @@ end
 function actions.pick_recipe(player, recipe_name)
     local state = get_state(player)
     local entity = state.entity
-    if entity and entity.valid and prototypes.recipe[recipe_name] then
+    local proto = prototypes.recipe[recipe_name]
+    if entity and entity.valid and proto then
+        -- Surface conditions (base-game feature; the vanilla recipes with
+        -- conditions live in the space-age mod): the engine silently
+        -- refuses to craft such a recipe while still accepting set_recipe,
+        -- so the guard lives here, like in the vanilla picker: error sound +
+        -- flying text with the reason, no recipe change.
+        local unmet, value =
+            machine.unmet_surface_condition(entity.surface, proto)
+        if unmet then
+            -- "utility/cannot_build": vanilla scripts use slash notation
+            -- ("utility/research_completed"); the dot form raises
+            -- "Unknown sound". Headless clients have no sounds at all, so a
+            -- failed play must never block the picker -> pcall.
+            pcall(function()
+                player.play_sound { path = "utility/cannot_build" }
+            end)
+            player.create_local_flying_text {
+                -- At the cursor: vanilla picker feedback floats up from the
+                -- mouse position, above the GUI windows.
+                create_at_cursor = true,
+                text = {
+                    "",
+                    { "bad-surface-condition-recipe", proto.localised_name },
+                    " ",
+                    machine.surface_condition_fail_text(unmet, value),
+                },
+            }
+            return
+        end
         local available = quality.available_qualities(
             player.force,
             player.controller_type == defines.controllers.editor)
@@ -116,7 +145,7 @@ function actions.pick_recipe(player, recipe_name)
         -- Fluid-only recipes always get "normal": fluid products have no
         -- quality, so a higher recipe quality would only make the machine
         -- consume higher-quality item ingredients for nothing.
-        local q = machine.recipe_quality(prototypes.recipe[recipe_name], selected)
+        local q = machine.recipe_quality(proto, selected)
         -- Primitive params: positional call (set_recipe(recipe, quality)).
         -- Returns items removed from the machine (e.g. old ingredients).
         local removed = entity.set_recipe(recipe_name, q)
@@ -130,6 +159,9 @@ function actions.pick_recipe(player, recipe_name)
             -- Switching from the detached picker back to the machine
             -- window: the write asks our window to close (cleanup runs in
             -- on_gui_closed); on_gui_opened rebuilds the panel next to it.
+            -- Vanilla does not play the window-close sound on a recipe
+            -- pick: suppress the close triggered by switching opened.
+            state.suppress_close_sound = true
             player.opened = entity
             return
         end

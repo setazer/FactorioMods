@@ -108,8 +108,7 @@ describe("state.resolve_entity", function()
     test.skip("rebinds to the opened entity after the bound one was replaced", function()
         -- Cannot run headless: player.opened = entity is silently ignored
         -- in headless mode (no GUIs), so the rebind-through-opened fallback
-        -- never triggers. Verified 2026-09-20: the assignment reads back nil.
-        -- Keep in the in-game (graphics) test run instead.
+        -- never triggers; run it in a graphics session instead.
         -- Bots construct over a ghost: the ghost dies, the game swaps the
         -- open window to the real entity without on_gui_opened.
         local ghost = spawn_ghost("assembling-machine-1", { 12, 12 })

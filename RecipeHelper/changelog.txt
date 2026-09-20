@@ -1,8 +1,17 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.2.13
+Date: 20. 09. 2026.
+  Bugfixes:
+    - Fixed recipe picker not respecting surface conditions
+---------------------------------------------------------------------------------------------------
+Version: 1.1.13
+Date: 20. 09. 2026.
+  Bugfixes:
+    - Fixed recipe picker not respecting surface conditions
+---------------------------------------------------------------------------------------------------
 Version: 1.2.12
 Date: 13. 09. 2026.
   Changes:
-    - 2.1 Build
     - Search now works with localizations
     - Removed "Remember quality" setting, freshly opened picker starts with normal quality by default
 ---------------------------------------------------------------------------------------------------
@@ -15,7 +24,6 @@ Date: 13. 09. 2026.
 Version: 1.2.11
 Date: 10. 09. 2026.
   Changes:
-    - 2.1 Build
     - Fixed info icon near Quality label
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.11
@@ -25,8 +33,6 @@ Date: 10. 09. 2026.
 ---------------------------------------------------------------------------------------------------
 Version: 1.2.10
 Date: 10. 09. 2026.
-  Changes:
-    - 2.1 Build
   Bugfixes:
     - Fixed inability to open machine gui that has its recipe set by circuitry
 ---------------------------------------------------------------------------------------------------
@@ -37,8 +43,6 @@ Date: 10. 09. 2026.
 ---------------------------------------------------------------------------------------------------
 Version: 1.2.9
 Date: 10. 09. 2026.
-  Changes:
-    - 2.1 Build
   Bugfixes:
     - Fixed closing recipe selector with E/Esc
 ---------------------------------------------------------------------------------------------------
@@ -49,8 +53,6 @@ Date: 10. 09. 2026.
 ---------------------------------------------------------------------------------------------------
 Version: 1.2.8
 Date: 07. 09. 2026.
-  Changes:
-    - 2.1 Build
   Bugfixes:
     - Fixed quality selection with alt-scroll
 ---------------------------------------------------------------------------------------------------
@@ -63,7 +65,6 @@ Version: 1.2.7
 Date: 06. 09. 2026.
   Changes:
     - Added hint for Alt+Scroll
-    - 2.1 Build
   Bugfixes:
     - Fixed quality availability for unresearched tiers
 ---------------------------------------------------------------------------------------------------
@@ -77,7 +78,6 @@ Date: 06. 09. 2026.
 Version: 1.2.6
 Date: 05. 09. 2026.
   Changes:
-    - 2.1 Build
     - Updated UI to match vanilla even more
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.6
@@ -90,7 +90,6 @@ Date: 04. 09. 2026.
   Bugfixes:
     - Fixed quality availability for recipies that use only liquids
   Changes:
-    - 2.1 Build
     - Updated UI to match vanilla picker more closely
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.5
@@ -103,7 +102,6 @@ Date: 06. 09. 2026.
 Version: 1.2.4
 Date: 04. 09. 2026.
   Changes:
-    - 2.1 Build
     - Selected category now remembered per-machine-type per-player
     - No quality for fluid-only output recipies
 ---------------------------------------------------------------------------------------------------

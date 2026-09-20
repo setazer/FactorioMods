@@ -31,8 +31,8 @@ local function quality_index(qualities, name)
     return nil
 end
 
--- Probed once, like machine.recipe_categories: LuaObjects raise on unknown
--- keys, so the 2.1-only LuaForce.is_quality_unlocked must be pcall-probed.
+-- LuaForce.is_quality_unlocked exists only on 2.1; LuaObjects raise on
+-- unknown keys, so probe once and cache.
 --- @type boolean|nil
 local has_is_quality_unlocked
 

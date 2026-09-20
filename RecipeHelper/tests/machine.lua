@@ -272,7 +272,7 @@ describe("machine.dispose_removed_items", function()
     end)
 
     test("overflow spills on the ground next to the player", function()
-        -- Fill the main inventory first so nothing else fits.мне не
+        -- Fill the main inventory first so nothing else fits.
         while player.insert { name = "wood", count = 1000 } > 0 do end
         -- Every disposed item must land on the ground, like the vanilla
         -- picker does.
@@ -304,3 +304,98 @@ describe("machine.group_match_counts", function()
         assert.are_same({}, counts)
     end)
 end)
+
+-- Surface-condition tests use the mod's own test recipes (data.lua, added
+-- only under factorio-test): rh-test-pipe requires pressure >= 4000,
+-- rh-test-gear pressure <= 600, rh-test-plate gravity 0..0. The default
+-- test surface is nauvis-like (gravity = 10, pressure = 1000), so the
+-- min/max conditions are unmet there; no space-age content is needed.
+-- The recipes only exist when the space-travel feature flag is actually
+-- on (data.lua checks feature_flags), so gate the describe on the flag itself,
+-- not on any specific mod.
+if script.feature_flags["space_travel"] then
+    describe("machine.unmet_surface_condition (surface conditions)", function()
+        -- Test-surface values: gravity = 10, pressure = 1000,
+        -- magnetic-field = 0.
+        test("recipe without conditions is always met", function()
+            assert.is_nil(machine.unmet_surface_condition(
+                surface, prototypes.recipe["iron-plate"]))
+        end)
+
+        test("too-low property reports the condition and value", function()
+            -- rh-test-pipe requires pressure 4000, the surface has 1000.
+            local condition, value = machine.unmet_surface_condition(
+                surface, prototypes.recipe["rh-test-pipe"])
+            assert.is_not_nil(condition)
+            assert.are_equal("pressure", condition.property)
+            assert.are_equal(1000, value)
+        end)
+
+        test("too-high property reports the condition and value", function()
+            -- rh-test-gear requires pressure <= 600, the surface has 1000.
+            local condition, value = machine.unmet_surface_condition(
+                surface, prototypes.recipe["rh-test-gear"])
+            assert.is_not_nil(condition)
+            assert.are_equal("pressure", condition.property)
+            assert.are_equal(1000, value)
+        end)
+
+        test("exact-but-unmet range reports the condition", function()
+            -- rh-test-plate requires gravity 0, the surface has 10.
+            local condition, value = machine.unmet_surface_condition(
+                surface, prototypes.recipe["rh-test-plate"])
+            assert.is_not_nil(condition)
+            assert.are_equal("gravity", condition.property)
+            assert.are_equal(10, value)
+        end)
+
+        test("conditions are met on a surface with suitable values", function()
+            local sc = game.create_surface("rh-test-machine-pressure")
+            sc.set_property("pressure", 5000)
+            assert.is_nil(machine.unmet_surface_condition(
+                sc, prototypes.recipe["rh-test-pipe"]))
+            assert.is_not_nil(machine.unmet_surface_condition(
+                sc, prototypes.recipe["rh-test-gear"]))
+            game.delete_surface(sc)
+        end)
+
+        test("unknown property reports the condition with no value", function()
+            -- Direct probe of the error branch: surface.get_property raises
+            -- when the property prototype is unknown (a recipe demanding a
+            -- property the surface does not define), and the condition
+            -- can never be met there. A plain table passes the duck-typed
+            -- surface access and forces the failure branch.
+            local fake_surface = {
+                ignore_surface_conditions = false,
+                get_property = function()
+                    error("Unknown surface-property name")
+                end,
+            }
+            local condition, value = machine.unmet_surface_condition(
+                fake_surface, prototypes.recipe["rh-test-pipe"])
+            assert.is_not_nil(condition)
+            assert.are_equal("pressure", condition.property)
+            assert.is_nil(value)
+        end)
+
+        test("ignore_surface_conditions disables the check", function()
+            surface.ignore_surface_conditions = true
+            assert.is_nil(machine.unmet_surface_condition(
+                surface, prototypes.recipe["rh-test-pipe"]))
+            surface.ignore_surface_conditions = false
+            assert.is_not_nil(machine.unmet_surface_condition(
+                surface, prototypes.recipe["rh-test-pipe"]))
+        end)
+
+        test("surface_condition_fail_text names the property", function()
+            local condition, value = machine.unmet_surface_condition(
+                surface, prototypes.recipe["rh-test-pipe"])
+            assert.is_not_nil(condition)
+            local text = machine.surface_condition_fail_text(condition, value)
+            assert.is_not_nil(text)
+            -- The generic fallback is only used for unknown values.
+            local fallback = machine.surface_condition_fail_text(condition, nil)
+            assert.is_not_nil(fallback)
+        end)
+    end)
+end

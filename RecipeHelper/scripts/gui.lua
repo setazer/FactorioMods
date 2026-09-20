@@ -56,6 +56,17 @@ local function get_available_qualities(player)
 end
 
 --- @param player LuaPlayer
+--- The engine plays the machine-window sounds only for built-in GUIs;
+--- scripted GUIs get none, so play the vanilla window-close sound manually
+--- where we close the picker ourselves (Esc/E arrives via on_gui_closed).
+--- pcall: headless clients have no sound files loaded.
+--- @param player LuaPlayer
+local function play_close_sound(player)
+    pcall(function()
+        player.play_sound { path = "utility/machine_gui_close" }
+    end)
+end
+
 local function destroy_guis(player)
     local relative = player.gui.relative
     local button = relative["rh-toggle-button"]
@@ -216,13 +227,20 @@ local function build_grid(player, parent)
             return a.name < b.name
         end)
         for _, recipe in ipairs(recipes_in_sg) do
+            -- Vanilla picker behavior: recipes whose surface conditions are
+            -- unmet on this surface stay in the list but get the red slot
+            -- style (and picking them only plays the error feedback). With
+            -- surface.ignore_surface_conditions nothing is marked red.
+            local surface_bad = machine.unmet_surface_condition(
+                entity.surface, recipe.prototype) ~= nil
             local cell = grid_table.add {
                 type = "choose-elem-button",
                 name = "rh-recipe-" .. recipe.name,
                 elem_type = "recipe-with-quality",
                 locked = true,
                 tags = { action = "recipe", recipe = recipe.name },
-                style = (current_recipe_name == recipe.name)
+                style = surface_bad and "red_slot_button"
+                    or (current_recipe_name == recipe.name)
                     and "yellow_slot_button" or "slot_button",
             }
             -- Fluid-only recipes are always shown at "normal": fluids have
@@ -520,8 +538,17 @@ local function toggle_panel(player)
     if state.window_open then
         -- build_window binds a detached window to player.opened (Esc/E close),
         -- which also dismisses the machine window underneath.
+        state.suppress_close_sound = nil
         build_window(player, is_detached(player))
     else
+        if is_detached(player) then
+            -- Closing the detached window from the toggle button: play the
+            -- close sound here and suppress the duplicate in on_gui_closed
+            -- (destroying the opened element may raise the event too). The
+            -- side panel close stays silent, like vanilla's inline panels.
+            play_close_sound(player)
+            state.suppress_close_sound = true
+        end
         build_side_window_button(player)
     end
 end
@@ -644,6 +671,7 @@ end
 return {
     destroy_guis = destroy_guis,
     is_detached = is_detached,
+    play_close_sound = play_close_sound,
     get_scroll = get_scroll,
     get_tabs = get_tabs,
     set_search_open = set_search_open,

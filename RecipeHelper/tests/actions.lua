@@ -212,3 +212,66 @@ describe("actions.handle_action", function()
         actions.handle_action(player, {})
     end)
 end)
+
+-- Surface conditions are a BASE-game feature, not the space-age mod: any
+-- mod can add a recipe with conditions in vanilla 2.0. rh-test-pipe
+-- (added in data.lua only under factorio-test) requires pressure >= 4000;
+-- the default surface has 1000. The test recipes only exist when the
+-- space-travel feature flag is actually on (data.lua checks
+-- feature_flags), so gate the describe on the flag itself, not on any
+-- specific mod.
+if script.feature_flags["space_travel"] then
+describe("actions.pick_recipe modded surface conditions (vanilla)", function()
+    local created_surfaces = {}
+
+    after_each(function()
+        for _, s in ipairs(created_surfaces) do
+            game.delete_surface(s)
+        end
+        created_surfaces = {}
+    end)
+
+    test("blocked on the default surface (pressure too low)", function()
+        local m = spawn("assembling-machine-1", { 8, 22 })
+        local s = state.get_state(player)
+        state.bind_entity(s, m)
+        actions.pick_recipe(player, "rh-test-pipe")
+        assert.is_nil(m.get_recipe(),
+            "the engine accepts set_recipe but never crafts such a "
+            .. "recipe, so pick_recipe itself must refuse it")
+    end)
+
+    test("allowed on a surface with a suitable pressure", function()
+        local sc = game.create_surface("rh-test-high-pressure")
+        created_surfaces[#created_surfaces + 1] = sc
+        -- Fresh surfaces start nauvis-like (pressure = 1000); raise it to
+        -- meet the recipe's requirement.
+        sc.set_property("pressure", 5000)
+        local m = sc.create_entity {
+            name = "assembling-machine-1",
+            position = { 0, 0 },
+            force = player.force,
+        }
+        assert(m, "failed to spawn the machine on the test surface")
+        created[#created + 1] = m
+        local s = state.get_state(player)
+        state.bind_entity(s, m)
+        actions.pick_recipe(player, "rh-test-pipe")
+        assert.is_not_nil(m.get_recipe())
+        assert.are_equal("rh-test-pipe", m.get_recipe().name)
+    end)
+
+    test("surface.ignore_surface_conditions lets the recipe through", function()
+        local m = spawn("assembling-machine-1", { 10, 22 })
+        local s = state.get_state(player)
+        state.bind_entity(s, m)
+        -- Like the map editor "Ignore surface conditions" setting: the
+        -- vanilla picker allows setting such recipes when it is on.
+        surface.ignore_surface_conditions = true
+        actions.pick_recipe(player, "rh-test-pipe")
+        surface.ignore_surface_conditions = false
+        assert.is_not_nil(m.get_recipe())
+        assert.are_equal("rh-test-pipe", m.get_recipe().name)
+    end)
+end)
+end

@@ -109,7 +109,16 @@ script.on_event(defines.events.on_gui_closed, function(event)
             and event.element.name == "rh-window" then
             -- The player closed our own window (Esc/E or the close button):
             -- destroy it and leave the toggle button, like the X path.
+            -- Vanilla plays the window-close sound for built-in GUIs only;
+            -- scripted windows get none, so play it here. Our own rebuilds
+            -- destroying the opened element also raise this event -- those
+            -- are suppressed via state.suppress_close_sound.
             state.window_open = false
+            local suppressed = state.suppress_close_sound
+            state.suppress_close_sound = nil
+            if not suppressed then
+                gui.play_close_sound(player)
+            end
             gui.destroy_guis(player)
             gui.build_side_window_button(player)
         end

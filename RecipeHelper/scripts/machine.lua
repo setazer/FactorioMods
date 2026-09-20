@@ -8,8 +8,7 @@ local multilingual_lower_available -- nil = not probed yet
 
 --- Case-fold `text` locale-aware: string.lower only folds ASCII, which makes
 --- e.g. Cyrillic queries case-sensitive. helpers.multilingual_to_lower
---- handles all languages and exists since 2.0.67 (probed once, like the
---- other API probes in this module).
+--- handles all languages and exists since 2.0.67.
 --- @param text string
 --- @return string
 local function lower(text)
@@ -111,6 +110,7 @@ end
 -- .category. LuaObjects raise on unknown keys, so try the 2.1 access and
 -- fall back to the 2.0 one on error. The API shape is decided by the first
 -- probed recipe and cached: it cannot change within a session.
+
 --- @type boolean|nil
 local has_recipe_categories  -- nil = not probed yet
 
@@ -129,6 +129,32 @@ local function recipe_categories(recipe)
         return recipe.categories
     end
     return { recipe.category }
+end
+
+-- Recipe surface conditions (base-game feature, 2.0.55+ runtime API):
+-- recipes may demand surface properties (gravity, pressure, ...) that the
+-- machine's surface must satisfy; the engine silently refuses to CRAFT
+-- such a recipe but still ACCEPTS set_recipe for it, so the picker has to
+-- gate the selection itself. LuaRecipePrototype.surface_conditions does
+-- not exist on base < 2.0.55, so probe once and cache. With no
+-- conditions-carrying recipes (e.g. when
+-- no mod enables the space-travel feature flag) every check passes for free.
+--- @type boolean|nil
+local has_recipe_surface_conditions  -- nil = not probed yet
+--- @param recipe_prototype LuaRecipePrototype
+--- @return SurfaceCondition[]|nil nil when the API is unavailable.
+local function recipe_surface_conditions(recipe_prototype)
+    if has_recipe_surface_conditions == nil then
+        has_recipe_surface_conditions =
+            pcall(function() return recipe_prototype.surface_conditions end)
+        if not has_recipe_surface_conditions then
+            return nil
+        end
+    end
+    if not has_recipe_surface_conditions then
+        return nil
+    end
+    return recipe_prototype.surface_conditions
 end
 
 -- NOTE: The vanilla engine interface setting "Show parameters in selection
@@ -170,7 +196,67 @@ local function all_machine_recipes(entity, player)
     return result
 end
 
--- Quality that makes sense for this recipe. Fluids have no quality in
+-- First surface condition of `recipe_prototype` that `surface` does not
+-- satisfy: nil = the recipe can be crafted on this surface. Honors
+-- surface.ignore_surface_conditions (map editor flag) like the engine
+-- does; that flag is runtime-writable, so it is read on every call
+-- instead of being cached with the API probes.
+--- @param surface LuaSurface
+--- @param recipe_prototype LuaRecipePrototype
+--- @return SurfaceCondition|nil unmet_condition The first unmet condition.
+--- @return number|nil value The actual property value, nil when unknown.
+local function unmet_surface_condition(surface, recipe_prototype)
+    local conditions = recipe_surface_conditions(recipe_prototype)
+    if not conditions or #conditions == 0 then
+        return nil
+    end
+    local ok, ignored = pcall(function() return surface.ignore_surface_conditions end)
+    if ok and ignored then
+        return nil
+    end
+    for _, condition in ipairs(conditions) do
+        -- Closure call: extracted LuaObject methods must not be called with
+        -- an explicit self (pcall(surface.get_property, surface, ...) fails).
+        local ok_value, value = pcall(function()
+            return surface.get_property(condition.property)
+        end)
+        if not ok_value then
+            -- The surface has no such property (a recipe demanding a
+            -- property that this surface does not define): the condition
+            -- can never be met.
+            return condition, nil
+        end
+        if condition.min and value < condition.min then
+            return condition, value
+        end
+        if condition.max and value > condition.max then
+            return condition, value
+        end
+    end
+    return nil
+end
+
+--- Vanilla-style failure reason for an unmet condition ("The pressure is
+--- too low"), or the generic message when the property value is unknown.
+-- The keys are core.cfg's default-section strings, addressable with
+-- one-part keys; the property name is base.cfg's
+-- [surface-property-name] section.
+--- @param condition SurfaceCondition
+--- @param value number|nil Actual property value from unmet_surface_condition.
+--- @return LocalisedString
+local function surface_condition_fail_text(condition, value)
+    if value == nil then
+        return { "surface-condition-fail" }
+    end
+    if condition.min and value < condition.min then
+        return { "surface-condition-too-low",
+            { "surface-property-name." .. condition.property } }
+    end
+    return { "surface-condition-too-high",
+        { "surface-property-name." .. condition.property } }
+end
+
+--- Quality that makes sense for this recipe. Fluids have no quality in
 -- Factorio: they are always consumed and produced at "normal". So:
 -- - a recipe with no item products gains nothing from a higher crafting
 --   quality (and would only make the machine burn higher-quality item
@@ -279,5 +365,7 @@ return {
     search_matches = search_matches,
     dispose_removed_items = dispose_removed_items,
     recipe_quality = recipe_quality,
+    unmet_surface_condition = unmet_surface_condition,
+    surface_condition_fail_text = surface_condition_fail_text,
     group_match_counts = group_match_counts,
 }
