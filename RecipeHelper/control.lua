@@ -2,14 +2,15 @@
 --
 -- Modules:
 --   scripts/machine.lua   -- machine/recipe queries, recipe-change disposal
---   scripts/quality.lua   -- quality helpers
+--   scripts/quality.lua   -- quality helpers (used from actions.lua)
 --   scripts/state.lua     -- per-player state and entity binding
 --   scripts/gui.lua       -- picker GUI construction
+--   scripts/actions.lua   -- on_gui_click action bodies (shared with tests)
 
 local machine = require("scripts.machine")
-local quality = require("scripts.quality")
 local state = require("scripts.state")
 local gui = require("scripts.gui")
+local actions = require("scripts.actions")
 local dictionary = require("scripts.dictionary")
 local flib_dictionary = require("__flib__.dictionary")
 
@@ -118,104 +119,12 @@ script.on_event(defines.events.on_gui_closed, function(event)
     gui.destroy_guis(player)
 end)
 
+-- Click handling lives in scripts/actions.lua, factored out so tests can
+-- call the action logic directly (headless runs cannot simulate clicks).
 script.on_event(defines.events.on_gui_click, function(event)
     local player = game.get_player(event.player_index)
     if not player then return end
-    local state = get_state(player)
-    local tags = event.element.tags or {}
-    local action = tags.action
-
-    if action == "close" then
-        local panel = gui.get_panel(player)
-        if panel and player.opened == panel then
-            -- Detached window: hand the close to the engine so on_gui_closed
-            -- performs the cleanup (X behaves like vanilla Esc/E).
-            player.opened = nil
-        else
-            state.window_open = false
-            gui.destroy_guis(player)
-            gui.build_side_window_button(player)
-        end
-    elseif action == "toggle" then
-        -- Circuit-controlled machines have the picker fully blocked, like the
-        -- vanilla change-recipe button (also covers a stale enabled button:
-        -- the lock was set while the button was already on screen).
-        local entity = resolve_entity(player)
-        if entity and not machine.is_recipe_circuit_controlled(entity) then
-            gui.toggle_panel(player)
-        end
-    elseif action == "search-toggle" then
-        -- Vanilla-style header search: toggling off also clears the query.
-        -- No panel rebuild: the (always created, hidden) field just becomes
-        -- visible / hidden in place, like the vanilla popup.
-        gui.set_search_open(player, not state.search_open)
-    elseif action == "group" then
-        state.group = tags.group
-        -- Remember the selection per machine type (vanilla behavior).
-        state.groups = state.groups or {}
-        local entity = state.entity
-        if entity and entity.valid then
-            state.groups[machine.machine_key(entity)] = tags.group
-        end
-        local panel = gui.get_panel(player)
-        local tabs = panel and gui.get_tabs(player)
-        if tabs then
-            local scroll = gui.get_scroll(player)
-            if scroll then
-                -- Re-render tab highlight + grid.
-                gui.update_tab_states(tabs, state,
-                    machine.group_match_counts(entity, player, state.search or ""),
-                    (state.search or "") ~= "")
-                gui.build_grid(player, scroll)
-                -- Fresh category = grid starts from the top (vanilla picker
-                -- behavior); without this the pane keeps the old offset.
-                scroll.scroll_to_top()
-            end
-        end
-    elseif action == "set-quality" then
-        -- Buttons only exist for available qualities; the guard is defensive
-        -- (stale tags, scripted clicks).
-        local available = quality.available_qualities(
-            player.force,
-            player.controller_type == defines.controllers.editor)
-        if quality.quality_index(available, tags.quality) then
-            state.quality = tags.quality
-            gui.apply_quality_change(player)
-        end
-    elseif action == "recipe" then
-        local entity = state.entity
-        if entity and entity.valid and prototypes.recipe[tags.recipe] then
-            local available = quality.available_qualities(
-                player.force,
-                player.controller_type == defines.controllers.editor)
-            -- A quality picked before it got locked (or from an older save)
-            -- falls back to "normal".
-            local selected = quality.quality_index(available, state.quality)
-                and state.quality or "normal"
-            -- Fluid-only recipes always get "normal": fluid products have no
-            -- quality, so a higher recipe quality would only make the machine
-            -- consume higher-quality item ingredients for nothing.
-            local q = machine.recipe_quality(prototypes.recipe[tags.recipe], selected)
-            -- Primitive params: positional call (set_recipe(recipe, quality)).
-            -- Returns items removed from the machine (e.g. old ingredients).
-            local removed = entity.set_recipe(tags.recipe, q)
-            -- Vanilla GUI behavior: removed items go to the player (spill on
-            -- overflow); do the disposal before any early return below.
-            machine.dispose_removed_items(player, removed)
-            -- If the picker was detached (empty-machine flow), switch back to
-            -- the normal mode: destroy the screen window and open the machine
-            -- window; on_gui_opened rebuilds the panel next to it.
-            if player.gui.screen["rh-window"] then
-                -- Switching from the detached picker back to the machine
-                -- window: the write asks our window to close (cleanup runs in
-                -- on_gui_closed); on_gui_opened rebuilds the panel next to it.
-                player.opened = entity
-                return
-            end
-            state.window_open = false
-            gui.build_side_window_button(player)
-        end
-    end
+    actions.handle_action(player, event.element.tags or {})
 end)
 
 -- Re-render the open picker's grid and tab dimming for the current search
@@ -436,3 +345,17 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
         end
     end
 end)
+
+-- FactorioTest integration: tests only load when the factorio-test mod is
+-- active, so this is inert in normal play and adds no release dependency.
+-- Test files live in tests/ and are excluded from release packaging.
+if script.active_mods["factorio-test"] then
+    require("__factorio-test__/init")({
+        "tests/machine",
+        "tests/quality",
+        "tests/state",
+        "tests/actions",
+    }, {
+        load_luassert = true,
+    })
+end

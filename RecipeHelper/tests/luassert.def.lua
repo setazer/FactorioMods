@@ -1,0 +1,21 @@
+-- Type definitions for luassert (assert.* helpers used by the tests).
+-- luassert is only loaded under FactorioTest (load_luassert = true), so this
+-- file is dev-only and lives in tests/ (excluded from release packaging).
+---@class luassert
+--- Plain assert: fails when value is nil or false.
+---@overload fun(value: any, message: string|nil): any
+--- Two values are equal (same primitive value / deep equality).
+---@field are_equal fun(actual: any, expected: any, message: string|nil)
+--- Two values are the same table (reference or deep-equal, per luassert).
+---@field are_same fun(actual: any, expected: any, message: string|nil)
+--- Deep inequality counterpart of are_same.
+---@field are_not_same fun(actual: any, expected: any, message: string|nil)
+---@field is_true fun(value: any, message: string|nil)
+---@field is_false fun(value: any, message: string|nil)
+---@field is_nil fun(value: any, message: string|nil)
+---@field is_not_nil fun(value: any, message: string|nil)
+---@field is_not_true fun(value: any, message: string|nil)
+---@field is_not_false fun(value: any, message: string|nil)
+--- Inequality counterpart of are_equal.
+---@field is_not_equal fun(actual: any, expected: any, message: string|nil)
+assert = {}
