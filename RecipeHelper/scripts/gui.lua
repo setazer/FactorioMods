@@ -47,23 +47,12 @@ end
 --- @param player LuaPlayer
 --- @return LuaQualityPrototype[]
 local function get_available_qualities(player)
+    -- player.force is typed string|integer|LuaForce in the stubs; at runtime
+    -- for a connected player it is always the LuaForce.
+    local force = player.force --[[@as LuaForce]]
     return quality.available_qualities(
-        player.force,
+        force,
         player.controller_type == defines.controllers.editor)
-end
-
--- Fresh open: vanilla-like, search state is not preserved and without
--- "remember quality" the picker starts from Normal.
---- @param player LuaPlayer
-local function reset_picker_state(player)
-    local state = get_state(player)
-    state.search = ""
-    state.search_open = false
-    local available = get_available_qualities(player)
-    if not player.mod_settings["rh-remember-quality"].value
-        or not quality.quality_index(available, state.quality) then
-        state.quality = "normal"
-    end
 end
 
 --- @param player LuaPlayer
@@ -85,7 +74,7 @@ local function is_detached(player)
 end
 
 --- @param state RhPlayerState
---- @return defines.relative_gui_anchor|nil
+--- @return GuiAnchor|nil
 local function get_anchor(state)
     local entity = state.entity
     if not entity or not entity.valid then return nil end
@@ -133,7 +122,7 @@ local function build_grid(player, parent)
     local state = get_state(player)
     local entity = state.entity
     if not entity or not entity.valid then return end
-    local search = string.lower(state.search or "")
+    local search = machine.lower(state.search or "")
 
     local grid = parent["rh-recipe-grid"]
     if grid then grid.clear() else return end
@@ -174,7 +163,7 @@ local function build_grid(player, parent)
     local subgroup_order = {}
     for _, recipe in ipairs(recipes) do
         if state.group == nil or recipe.group.name == state.group then
-            if search == "" or string.find(string.lower(recipe.name), search, 1, true) then
+            if machine.search_matches(recipe, player, search) then
                 local sg = recipe.subgroup.name
                 if not by_subgroup[sg] then
                     by_subgroup[sg] = {}
@@ -196,7 +185,7 @@ local function build_grid(player, parent)
             style = "negative_message_frame",
         }
         plate.add  { type = "empty-widget", style = "rh_pusher_filler" }
-        local label = plate.add {
+        plate.add {
             type = "label",
             name = "rh-not-found-label",
             caption = { "rh.nothing-found" },
@@ -262,11 +251,15 @@ local function build_window(player, detached)
     local entity = state.entity
     if not entity or not entity.valid then return end
 
+    -- Fresh open: the picker always starts from Normal quality and an empty,
+    -- closed search field (state lives only until the picker is closed;
+    -- wheel/quality buttons and typing update them in place without a
+    -- rebuild).
+    state.quality = "normal"
+    state.search = ""
+    state.search_open = false
     local editor = player.controller_type == defines.controllers.editor
     local available_qualities = get_available_qualities(player)
-    if not quality.quality_index(available_qualities, state.quality) then
-        state.quality = "normal"
-    end
 
     local use_quality = editor or #available_qualities > 1
     local window
@@ -406,7 +399,7 @@ local function build_window(player, detached)
             end
         end
     end
-    -- NOTE: button styles/enabled are set by update_tab_styles below.
+    -- NOTE: button styles/enabled are set by update_tab_states below.
     for _, group in ipairs(groups) do
         tabs.add {
             type = "sprite-button",
@@ -473,7 +466,7 @@ local function build_window(player, detached)
         -- down either.
         inner.add {
             type = "label",
-            caption = { "", { "rh.quality-label" }, " [img=info]" },
+            caption = { "rh.quality-label-with-info" },
             tooltip = { "rh.quality-cycle-hint" },
             style = "label",
         }
@@ -508,12 +501,23 @@ local function build_window(player, detached)
     end
 end
 
+--- Open the detached picker in place of the vanilla chooser (the machine was
+--- opened without a recipe, or the vanilla change-recipe button just cleared
+--- it): rebuilds the screen window.
+--- @param player LuaPlayer
+local function open_detached_picker(player)
+    local state = get_state(player)
+    state.window_open = true
+    -- build_window binds the window to player.opened (Esc/E close) and
+    -- dismisses the machine window with the vanilla chooser.
+    build_window(player, true)
+end
+
 --- @param player LuaPlayer
 local function toggle_panel(player)
     local state = get_state(player)
     state.window_open = not state.window_open
     if state.window_open then
-        reset_picker_state(player)
         -- build_window binds a detached window to player.opened (Esc/E close),
         -- which also dismisses the machine window underneath.
         build_window(player, is_detached(player))
@@ -650,6 +654,6 @@ return {
     get_panel = get_panel,
     apply_quality_change = apply_quality_change,
     cycle_quality = cycle_quality,
-    update_tab_styles = update_tab_states,
-    reset_picker_state = reset_picker_state,
+    update_tab_states = update_tab_states,
+    open_detached_picker = open_detached_picker,
 }

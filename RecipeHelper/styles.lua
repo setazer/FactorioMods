@@ -1,5 +1,4 @@
--- RecipeHelper: GUI styles (data stage).local styles = data.raw["gui-style"].default
-
+-- RecipeHelper: GUI styles (data stage).
 local styles = data.raw["gui-style"].default
 
 -- Per-cell deep slot tiling, like deep_slot_background_tiling(w, h):

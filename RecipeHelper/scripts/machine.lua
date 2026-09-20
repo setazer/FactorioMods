@@ -1,6 +1,28 @@
 -- Machine and recipe queries: supported entity types, crafting categories,
 -- craftable recipe selection and search helpers.
 
+local flib_dictionary = require("__flib__.dictionary")
+
+--- @type boolean|nil
+local multilingual_lower_available -- nil = not probed yet
+
+--- Case-fold `text` locale-aware: string.lower only folds ASCII, which makes
+--- e.g. Cyrillic queries case-sensitive. helpers.multilingual_to_lower
+--- handles all languages and exists since 2.0.67 (probed once, like the
+--- other API probes in this module).
+--- @param text string
+--- @return string
+local function lower(text)
+    if multilingual_lower_available == nil then
+        multilingual_lower_available =
+            helpers.compare_versions(helpers.game_version, "2.0.67") >= 0
+    end
+    if multilingual_lower_available then
+        return helpers.multilingual_to_lower(text)
+    end
+    return string.lower(text)
+end
+
 
 -- entity.type -> defines.relative_gui_type, doubling as the whitelist of
 -- supported machine types. Only assembling machines let the player pick a
@@ -46,7 +68,6 @@ local function is_recipe_circuit_controlled(entity)
     return cb ~= nil
         and cb.object_name == "LuaAssemblingMachineControlBehavior"
         and cb.circuit_set_recipe == true
-        or false
 end
 
 -- LuaEntityPrototype of a machine, real or ghost.
@@ -178,6 +199,29 @@ local function recipe_quality(recipe, quality_name)
     return "normal"
 end
 
+-- Substring search over the internal name and (when the flib dictionary for
+-- the player's language is ready) the localised name; both sides case-folded
+-- locale-aware (Cyrillic etc.). Until then the internal name still matches,
+-- with hyphens treated as spaces ("copper plate" matches "copper-plate",
+-- like RecipeBook).
+--- @param recipe LuaRecipe
+--- @param player LuaPlayer
+--- @param search string Case-folded (via lower) query.
+--- @return boolean
+local function search_matches(recipe, player, search)
+    if search == "" then return true end
+    local name = string.lower(recipe.name)
+    if string.find(name, search, 1, true)
+        or string.find(string.gsub(name, "-", " "), search, 1, true) then
+        return true
+    end
+    local search_strings = flib_dictionary.get(player.index, "search")
+    if not search_strings then return false end
+    local translated = search_strings[recipe.name]
+    return translated ~= nil
+        and string.find(lower(translated), search, 1, true) ~= nil
+end
+
 -- Count of search-matching recipes per item group (for tab dimming).
 --- @param entity LuaEntity
 --- @param player LuaPlayer|nil
@@ -186,9 +230,9 @@ end
 local function group_match_counts(entity, player, search)
     local counts = {}
     if search == "" then return counts end
-    search = string.lower(search)
+    search = lower(search)
     for _, recipe in ipairs(all_machine_recipes(entity, player)) do
-        if string.find(string.lower(recipe.name), search, 1, true) then
+        if search_matches(recipe, player, search) then
             counts[recipe.group.name] = (counts[recipe.group.name] or 0) + 1
         end
     end
@@ -227,11 +271,12 @@ end
 
 return {
     machine_gui_type = machine_gui_type,
-    machine_prototype = machine_prototype,
+    lower = lower,
     machine_key = machine_key,
     is_supported = is_supported,
     is_recipe_circuit_controlled = is_recipe_circuit_controlled,
     all_machine_recipes = all_machine_recipes,
+    search_matches = search_matches,
     dispose_removed_items = dispose_removed_items,
     recipe_quality = recipe_quality,
     group_match_counts = group_match_counts,

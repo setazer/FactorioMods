@@ -84,7 +84,6 @@ local function available_qualities(force, editor)
 end
 
 return {
-    sorted_qualities = sorted_qualities,
     quality_index = quality_index,
     available_qualities = available_qualities,
 }
