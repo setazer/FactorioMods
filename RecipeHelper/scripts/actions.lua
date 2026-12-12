@@ -28,18 +28,25 @@ function actions.close(player)
     else
         state.window_open = false
         gui.destroy_guis(player)
-        gui.build_side_window_button(player)
+        if state.entity and state.entity.valid and player.opened == state.entity then
+            gui.build_side_window_button(player)
+        else
+            state.entity = nil
+            state.entity_signature = nil
+        end
     end
 end
 
 --- action: "toggle" (the side-window button).
 --- @param player LuaPlayer
 function actions.toggle(player)
-    -- Circuit-controlled machines have the picker fully blocked, like the
-    -- vanilla change-recipe button (also covers a stale enabled button:
-    -- the lock was set while the button was already on screen).
+    -- Circuit-controlled or recipe-locked machines have the picker blocked,
+    -- like the vanilla change-recipe button (also covers a stale enabled
+    -- button when the lock changed while the button was already on screen).
     local entity = resolve_entity(player)
-    if entity and not machine.is_recipe_circuit_controlled(entity) then
+    if entity
+        and machine.can_player_edit_recipe(player, entity)
+        and not machine.is_recipe_change_blocked(entity) then
         gui.toggle_panel(player)
     end
 end
@@ -59,23 +66,29 @@ end
 --- @param group string Item group name.
 function actions.select_group(player, group)
     local state = get_state(player)
+    local entity = state.entity
+    if not entity or not entity.valid then
+        if gui.get_panel(player) then
+            actions.close(player)
+        end
+        return
+    end
     state.group = group
     -- Remember the selection per machine type (vanilla behavior).
     state.groups = state.groups or {}
-    local entity = state.entity
-    if entity and entity.valid then
-        state.groups[machine.machine_key(entity)] = group
-    end
+    state.groups[machine.machine_key(entity)] = group
     local panel = gui.get_panel(player)
     local tabs = panel and gui.get_tabs(player)
     if tabs then
         local scroll = gui.get_scroll(player)
         if scroll then
+            local recipes = machine.all_machine_recipes(entity, player)
+            local search = state.search or ""
             -- Re-render tab highlight + grid.
             gui.update_tab_states(tabs, state,
-                machine.group_match_counts(entity, player, state.search or ""),
-                (state.search or "") ~= "")
-            gui.build_grid(player, scroll)
+                machine.group_match_counts(entity, player, search, recipes),
+                search ~= "")
+            gui.build_grid(player, scroll, recipes)
             -- Fresh category = grid starts from the top (vanilla picker
             -- behavior); without this the pane keeps the old offset.
             scroll.scroll_to_top()
@@ -105,69 +118,74 @@ end
 function actions.pick_recipe(player, recipe_name)
     local state = get_state(player)
     local entity = state.entity
-    local proto = prototypes.recipe[recipe_name]
-    if entity and entity.valid and proto then
-        -- Surface conditions (base-game feature; the vanilla recipes with
-        -- conditions live in the space-age mod): the engine silently
-        -- refuses to craft such a recipe while still accepting set_recipe,
-        -- so the guard lives here, like in the vanilla picker: error sound +
-        -- flying text with the reason, no recipe change.
-        local unmet, value =
-            machine.unmet_surface_condition(entity.surface, proto)
-        if unmet then
-            -- "utility/cannot_build": vanilla scripts use slash notation
-            -- ("utility/research_completed"); the dot form raises
-            -- "Unknown sound". Headless clients have no sounds at all, so a
-            -- failed play must never block the picker -> pcall.
-            pcall(function()
-                player.play_sound { path = "utility/cannot_build" }
-            end)
-            player.create_local_flying_text {
-                -- At the cursor: vanilla picker feedback floats up from the
-                -- mouse position, above the GUI windows.
-                create_at_cursor = true,
-                text = {
-                    "",
-                    { "bad-surface-condition-recipe", proto.localised_name },
-                    " ",
-                    machine.surface_condition_fail_text(unmet, value),
-                },
-            }
-            return
+    if not entity or not entity.valid then
+        if gui.is_detached(player) then
+            state.window_open = false
+            gui.destroy_guis(player)
+            state.entity = nil
+            state.entity_signature = nil
         end
-        local available = quality.available_qualities(
-            player.force,
-            player.controller_type == defines.controllers.editor)
-        -- A quality picked before it got locked (or from an older save)
-        -- falls back to "normal".
-        local selected = quality.quality_index(available, state.quality)
-            and state.quality or "normal"
-        -- Fluid-only recipes always get "normal": fluid products have no
-        -- quality, so a higher recipe quality would only make the machine
-        -- consume higher-quality item ingredients for nothing.
-        local q = machine.recipe_quality(proto, selected)
-        -- Primitive params: positional call (set_recipe(recipe, quality)).
-        -- Returns items removed from the machine (e.g. old ingredients).
-        local removed = entity.set_recipe(recipe_name, q)
-        -- Vanilla GUI behavior: removed items go to the player (spill on
-        -- overflow); do the disposal before any early return below.
-        machine.dispose_removed_items(player, removed)
-        -- If the picker was detached (empty-machine flow), switch back to
-        -- the normal mode: destroy the screen window and open the machine
-        -- window; on_gui_opened rebuilds the panel next to it.
-        if player.gui.screen["rh-window"] then
-            -- Switching from the detached picker back to the machine
-            -- window: the write asks our window to close (cleanup runs in
-            -- on_gui_closed); on_gui_opened rebuilds the panel next to it.
-            -- Vanilla does not play the window-close sound on a recipe
-            -- pick: suppress the close triggered by switching opened.
-            state.suppress_close_sound = true
-            player.opened = entity
-            return
-        end
-        state.window_open = false
-        gui.build_side_window_button(player)
+        return
     end
+    local proto = prototypes.recipe[recipe_name]
+    if not proto
+        or not machine.can_player_edit_recipe(player, entity)
+        or machine.is_recipe_change_blocked(entity) then
+        return
+    end
+
+    -- Surface conditions (base-game feature; the vanilla recipes with
+    -- conditions live in the space-age mod): the engine silently
+    -- refuses to craft such a recipe while still accepting set_recipe,
+    -- so the guard lives here, like in the vanilla picker: error sound +
+    -- flying text with the reason, no recipe change.
+    local unmet, value =
+        machine.unmet_surface_condition(entity.surface, proto)
+    if unmet then
+        -- "utility/cannot_build": vanilla scripts use slash notation
+        -- ("utility/research_completed"); the dot form raises
+        -- "Unknown sound". Headless clients have no sounds at all, so a
+        -- failed play must never block the picker -> pcall.
+        pcall(function()
+            player.play_sound { path = "utility/cannot_build" }
+        end)
+        player.create_local_flying_text {
+            -- At the cursor: vanilla picker feedback floats up from the
+            -- mouse position, above the GUI windows.
+            create_at_cursor = true,
+            text = {
+                "",
+                { "bad-surface-condition-recipe", proto.localised_name },
+                " ",
+                machine.surface_condition_fail_text(unmet, value),
+            },
+        }
+        return
+    end
+    local available = quality.available_qualities(
+        player.force,
+        player.controller_type == defines.controllers.editor)
+    -- A quality picked before it got locked (or from an older save)
+    -- falls back to "normal".
+    local selected = quality.quality_index(available, state.quality)
+        and state.quality or "normal"
+    -- Fluid-only / can_set_quality=false recipes always get "normal".
+    local q = machine.recipe_quality(proto, selected)
+    machine.apply_recipe(player, entity, recipe_name, q)
+    state.had_recipe = true
+
+    -- If the picker was detached (empty-machine flow), switch back to the
+    -- normal mode: destroy the screen window and open the machine window;
+    -- on_gui_opened rebuilds the panel next to it.
+    if player.gui.screen["rh-window"] then
+        -- Vanilla does not play the window-close sound on a recipe pick:
+        -- suppress the close triggered by switching player.opened.
+        state.suppress_close_sound = true
+        player.opened = entity
+        return
+    end
+    state.window_open = false
+    gui.build_side_window_button(player)
 end
 
 --- Dispatch an on_gui_click event to its action via the element tags.

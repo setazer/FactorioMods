@@ -15,4 +15,11 @@ data:extend({
     default_value = true,
     order = "b",
   },
+  {
+    type = "bool-setting",
+    name = "rh-show-parameters",
+    setting_type = "runtime-per-user",
+    default_value = false,
+    order = "c",
+  },
 })

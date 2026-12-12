@@ -8,14 +8,16 @@ local machine = require("scripts.machine")
 local gui = require("scripts.gui")
 
 local surface, player
+local INV_OUTPUT = defines.inventory.crafter_output or defines.inventory.assembling_machine_output
 
 before_all(function()
     surface = game.surfaces[1]
     player = game.players[1]
 end)
 
--- Entities created by tests, destroyed after each test.
+-- Entities and permission groups created by tests, destroyed after each test.
 local created = {}
+local created_groups = {}
 
 local function spawn(name, position)
     local entity = surface.create_entity {
@@ -43,20 +45,29 @@ end
 
 after_each(function()
     player.opened = nil
+    gui.destroy_guis(player)
+    player.permission_group = nil
+    for _, g in ipairs(created_groups) do
+        if g.valid then g.destroy() end
+    end
+    created_groups = {}
     for _, entity in ipairs(created) do
         if entity.valid then entity.destroy() end
     end
     created = {}
+    player.clear_items_inside()
     storage.players[player.index] = nil
 end)
 
 describe("actions.set_quality", function()
-    test("accepts an available quality", function()
-        local s = state.get_state(player)
-        s.quality = "uncommon"
-        actions.set_quality(player, "normal")
-        assert.are_equal("normal", s.quality)
-    end)
+    if not prototypes.quality["normal"].hidden then
+        test("accepts an available quality", function()
+            local s = state.get_state(player)
+            s.quality = "uncommon"
+            actions.set_quality(player, "normal")
+            assert.are_equal("normal", s.quality)
+        end)
+    end
 
     test("ignores a locked quality (stale tags / scripted clicks)", function()
         local s = state.get_state(player)
@@ -65,14 +76,16 @@ describe("actions.set_quality", function()
         assert.are_equal("normal", s.quality)
     end)
 
-    test("accepts a quality after its tech was researched", function()
-        local tech = player.force.technologies["quality-module"]
-        tech.researched = true
-        local s = state.get_state(player)
-        actions.set_quality(player, "uncommon")
-        assert.are_equal("uncommon", s.quality)
-        tech.researched = false
-    end)
+    if prototypes.technology["quality-module"] then
+        test("accepts a quality after its tech was researched", function()
+            local tech = player.force.technologies["quality-module"]
+            tech.researched = true
+            local s = state.get_state(player)
+            actions.set_quality(player, "uncommon")
+            assert.are_equal("uncommon", s.quality)
+            tech.researched = false
+        end)
+    end
 end)
 
 describe("actions.pick_recipe", function()
@@ -113,19 +126,57 @@ describe("actions.pick_recipe", function()
         assert.is_false(s.entity.valid)
     end)
 
-    test("item recipe accepts an unlocked quality", function()
-        local tech = player.force.technologies["quality-module"]
-        tech.researched = true
+    test("ignored when entity.recipe_locked is true", function()
         local m = spawn("assembling-machine-1", { 16, 8 })
+        m.recipe_locked = true
         local s = state.get_state(player)
-        s.quality = "uncommon"
         state.bind_entity(s, m)
         actions.pick_recipe(player, "iron-gear-wheel")
-        assert.is_not_nil(m.get_recipe())
-        -- The machine must have accepted the set_recipe call with the
-        -- uncommon quality (item recipe, item ingredients -> requested).
-        tech.researched = false
+        assert.is_nil(m.get_recipe())
     end)
+
+    test("ignored when permission group disallows setup_assembling_machine", function()
+        local m = spawn("assembling-machine-1", { 18, 8 })
+        local group = game.permissions.create_group("rh-test-actions-no-setup")
+        assert(group)
+        created_groups[#created_groups + 1] = group
+        group.set_allows_action(defines.input_action.setup_assembling_machine, false)
+        player.permission_group = group
+        local s = state.get_state(player)
+        state.bind_entity(s, m)
+        actions.pick_recipe(player, "iron-gear-wheel")
+        assert.is_nil(m.get_recipe())
+    end)
+
+    test("preserves durability of output items via machine.apply_recipe", function()
+        local m = spawn("assembling-machine-1", { 4, 4 })
+        m.set_recipe("repair-pack", "normal")
+        local out_inv = m.get_inventory(INV_OUTPUT)
+        assert.are_equal(1, out_inv.insert { name = "repair-pack", count = 1 })
+        out_inv.find_item_stack("repair-pack").durability = 50
+        local s = state.get_state(player)
+        state.bind_entity(s, m)
+        actions.pick_recipe(player, "iron-gear-wheel")
+        local received = player.get_main_inventory().find_item_stack("repair-pack")
+        assert.is_not_nil(received)
+        assert.are_equal(50, received.durability)
+    end)
+
+    if prototypes.technology["quality-module"] then
+        test("item recipe accepts an unlocked quality", function()
+            local tech = player.force.technologies["quality-module"]
+            tech.researched = true
+            local m = spawn("assembling-machine-1", { 22, 8 })
+            local s = state.get_state(player)
+            s.quality = "uncommon"
+            state.bind_entity(s, m)
+            actions.pick_recipe(player, "iron-gear-wheel")
+            local r, q = m.get_recipe()
+            assert.is_not_nil(r)
+            assert.are_equal("uncommon", q and q.name)
+            tech.researched = false
+        end)
+    end
 end)
 
 describe("actions.select_group", function()
@@ -182,6 +233,30 @@ describe("actions.toggle", function()
         state.bind_entity(s, m)
         actions.toggle(player)
         -- The picker must stay closed (panel nil == not open).
+        assert.is_nil(gui.get_panel(player))
+        assert.is_false(s.window_open)
+    end)
+
+    test("does not open the picker when entity.recipe_locked is true", function()
+        local m = spawn("assembling-machine-1", { 12, 16 })
+        m.recipe_locked = true
+        local s = state.get_state(player)
+        state.bind_entity(s, m)
+        actions.toggle(player)
+        assert.is_nil(gui.get_panel(player))
+        assert.is_false(s.window_open)
+    end)
+
+    test("does not open the picker when setup_assembling_machine permission is denied", function()
+        local m = spawn("assembling-machine-1", { 14, 16 })
+        local group = game.permissions.create_group("rh-test-toggle-no-setup")
+        assert(group)
+        created_groups[#created_groups + 1] = group
+        group.set_allows_action(defines.input_action.setup_assembling_machine, false)
+        player.permission_group = group
+        local s = state.get_state(player)
+        state.bind_entity(s, m)
+        actions.toggle(player)
         assert.is_nil(gui.get_panel(player))
         assert.is_false(s.window_open)
     end)

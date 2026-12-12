@@ -70,7 +70,7 @@ local function resolve_entity(player)
         return entity
     end
     local opened = player.opened
-    if opened and opened.valid and machine.machine_gui_type(opened) then
+    if opened and opened.valid and machine.is_supported(opened) then
         bind_entity(state, opened)
         state.had_recipe = opened.get_recipe() ~= nil
         return opened

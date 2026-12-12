@@ -8,15 +8,23 @@ local get_state = state.get_state
 
 local RECIPE_GRID_COLUMNS = 10
 pcall(function() RECIPE_GRID_COLUMNS = prototypes.utility_constants.inventory_width end)
+local GRID_WIDTH = RECIPE_GRID_COLUMNS * 40
 
 
--- Vanilla-style tooltip for a choose-elem-button cell.
+-- Vanilla-style elem_value and tooltip for a choose-elem-button cell.
 --- @param cell LuaGuiElement
 --- @param recipe_name string
 --- @param quality_name string QualityID.
-local function set_cell_tooltip(cell, recipe_name, quality_name)
-    -- "recipe-with-quality" shows the full vanilla recipe tooltip incl. quality.
-    cell.elem_tooltip = { type = "recipe-with-quality", name = recipe_name, quality = quality_name }
+--- @param use_quality boolean
+local function set_cell_elem_and_tooltip(cell, recipe_name, quality_name, use_quality)
+    if use_quality then
+        -- "recipe-with-quality" shows the full vanilla recipe tooltip incl. quality.
+        cell.elem_value = { name = recipe_name, quality = quality_name }
+        cell.elem_tooltip = { type = "recipe-with-quality", name = recipe_name, quality = quality_name }
+    else
+        cell.elem_value = recipe_name
+        cell.elem_tooltip = { type = "recipe", name = recipe_name }
+    end
 end
 
 -- Shared tab styling: dim groups without search matches, highlight selected.
@@ -55,7 +63,6 @@ local function get_available_qualities(player)
         player.controller_type == defines.controllers.editor)
 end
 
---- @param player LuaPlayer
 --- The engine plays the machine-window sounds only for built-in GUIs;
 --- scripted GUIs get none, so play the vanilla window-close sound manually
 --- where we close the picker ourselves (Esc/E arrives via on_gui_closed).
@@ -84,6 +91,43 @@ local function is_detached(player)
     return player.gui.screen["rh-window"] ~= nil
 end
 
+--- @param player LuaPlayer
+--- @return LuaGuiElement|nil
+local function get_panel(player)
+    return player.gui.screen["rh-window"] or player.gui.relative["rh-window"]
+end
+
+-- Picker content (tabs, scroll, quality row) lives inside the
+-- inside_deep_frame wrapper ("rh-body").
+--- @param player LuaPlayer
+--- @return LuaGuiElement|nil
+local function get_body(player)
+    local panel = get_panel(player)
+    return panel and panel["rh-body"] or nil
+end
+
+--- @param player LuaPlayer
+--- @return LuaGuiElement|nil
+local function get_scroll(player)
+    local body = get_body(player)
+    return body and body["rh-content"] and body["rh-content"]["rh-scroll"] or nil
+end
+
+--- @param player LuaPlayer
+--- @return LuaGuiElement|nil
+local function get_tabs(player)
+    local body = get_body(player)
+    return body and body["rh-group-tabs"] or nil
+end
+
+--- Whether the currently open picker panel displays a quality selector row.
+--- @param player LuaPlayer
+--- @return boolean
+local function panel_uses_quality(player)
+    local body = get_body(player)
+    return body ~= nil and body["rh-quality-row"] ~= nil
+end
+
 --- @param state RhPlayerState
 --- @return GuiAnchor|nil
 local function get_anchor(state)
@@ -104,51 +148,61 @@ local function build_side_window_button(player)
     if not anchor then return end
     destroy_guis(player)
 
-    if player.mod_settings["rh-show-button"].value then
-        local button = player.gui.relative.add {
-            type = "sprite-button",
-            name = "rh-toggle-button",
-            sprite = "utility/change_recipe",
-            tooltip = { "rh.open-picker" },
-            tags = { action = "toggle" },
-            anchor = anchor,
-            style = "green_button",
-        }
-        button.style.size = 40
-        button.style.padding = 0
-        -- Vanilla parity: with the recipe set from the circuit network the
-        -- change-recipe button is blocked (and a blocked change with items
-        -- still inside leaves the machine without a recipe until emptied).
-        if state.entity and state.entity.valid
-            and machine.is_recipe_circuit_controlled(state.entity) then
-            button.enabled = false
-        end
+    if not player.mod_settings["rh-show-button"].value then
+        return
+    end
+    -- Vanilla parity: recipe_locked completely hides the change-recipe button,
+    -- whereas circuit control keeps it visible but disabled so the player can
+    -- see why changing the recipe is blocked.
+    if state.entity and state.entity.valid and machine.is_recipe_locked(state.entity) then
+        return
+    end
+
+    local button = player.gui.relative.add {
+        type = "sprite-button",
+        name = "rh-toggle-button",
+        sprite = "utility/change_recipe",
+        tooltip = { "rh.open-picker" },
+        tags = { action = "toggle" },
+        anchor = anchor,
+        style = "green_button",
+    }
+    button.style.size = 40
+    button.style.padding = 0
+    if state.entity and state.entity.valid
+        and machine.is_recipe_circuit_controlled(state.entity) then
+        button.enabled = false
     end
 end
 
 --- Rebuild the recipe grid inside `parent` (the scroll pane).
 --- @param player LuaPlayer
 --- @param parent LuaGuiElement
-local function build_grid(player, parent)
+--- @param recipes LuaRecipe[]|nil Optional pre-fetched machine recipe list.
+--- @param use_quality boolean|nil Optional quality-row flag (defaults from open panel).
+local function build_grid(player, parent, recipes, use_quality)
     local state = get_state(player)
     local entity = state.entity
     if not entity or not entity.valid then return end
     local search = machine.lower(state.search or "")
+    if use_quality == nil then
+        use_quality = panel_uses_quality(player)
+    end
 
     local grid = parent["rh-recipe-grid"]
     if grid then grid.clear() else return end
 
-    local current_recipe_name
-    local current = entity.get_recipe()
-    if current then current_recipe_name = current.name end
+    local current, current_quality = entity.get_recipe()
+    local current_recipe_name = current and current.name or nil
+    local current_quality_name = current_quality and current_quality.name or "normal"
 
     -- Organize recipes like the vanilla picker: rows per subgroup inside the
     -- selected item group.
-    local recipes = machine.all_machine_recipes(entity, player)
+    recipes = recipes or machine.all_machine_recipes(entity, player)
     -- The table must stay tall enough for the LARGEST category (vanilla keeps
-    -- the chooser height fixed), so switching groups does not shrink/rescale
-    -- the view. Rows per group = sum over its subgroups of ceil(n / COLUMNS),
-    -- exactly how the padding below lays them out.
+    -- the chooser height fixed), so switching groups or having no search
+    -- matches does not shrink/rescale the view. Rows per group = sum over its
+    -- subgroups of ceil(n / COLUMNS), matching the padding below.
     local max_rows = 0
     do
         local per_group = {} -- group name -> subgroup name -> recipe count
@@ -170,11 +224,15 @@ local function build_grid(player, parent)
             if rows_in_group > max_rows then max_rows = rows_in_group end
         end
     end
+    local min_grid_height = math.max(10, max_rows) * 40
+    grid.style.minimal_height = min_grid_height
+
+    local search_strings = (search ~= "") and machine.get_search_strings(player) or nil
     local by_subgroup = {}
     local subgroup_order = {}
     for _, recipe in ipairs(recipes) do
         if state.group == nil or recipe.group.name == state.group then
-            if machine.search_matches(recipe, player, search) then
+            if machine.search_matches(recipe, player, search, search_strings) then
                 local sg = recipe.subgroup.name
                 if not by_subgroup[sg] then
                     by_subgroup[sg] = {}
@@ -195,7 +253,7 @@ local function build_grid(player, parent)
             direction = "horizontal",
             style = "negative_message_frame",
         }
-        plate.add  { type = "empty-widget", style = "rh_pusher_filler" }
+        plate.add { type = "empty-widget", style = "rh_pusher_filler" }
         plate.add {
             type = "label",
             name = "rh-not-found-label",
@@ -216,9 +274,7 @@ local function build_grid(player, parent)
         column_count = RECIPE_GRID_COLUMNS,
         style = "filter_slot_table",
     }
-    -- Tallest category determines the height, so the grid area (and its
-    -- scrollbar) does not jump when switching groups or searching.
-    grid_table.style.minimal_height = math.max(10, max_rows) * 40
+    grid_table.style.minimal_height = min_grid_height
     local column = 0
     for _, sg in ipairs(subgroup_order) do
         local recipes_in_sg = by_subgroup[sg]
@@ -233,21 +289,23 @@ local function build_grid(player, parent)
             -- surface.ignore_surface_conditions nothing is marked red.
             local surface_bad = machine.unmet_surface_condition(
                 entity.surface, recipe.prototype) ~= nil
+            -- Fluid-only recipes are always shown at "normal": fluids have
+            -- no quality, so the quality badge would be meaningless there.
+            local q = use_quality and machine.recipe_quality(recipe, state.quality) or "normal"
+            local is_current = not surface_bad
+                and current_recipe_name == recipe.name
+                and current_quality_name == q
             local cell = grid_table.add {
                 type = "choose-elem-button",
                 name = "rh-recipe-" .. recipe.name,
-                elem_type = "recipe-with-quality",
+                elem_type = use_quality and "recipe-with-quality" or "recipe",
                 locked = true,
-                tags = { action = "recipe", recipe = recipe.name },
+                tags = { action = "recipe", recipe = recipe.name, surface_bad = surface_bad },
                 style = surface_bad and "red_slot_button"
-                    or (current_recipe_name == recipe.name)
-                    and "yellow_slot_button" or "slot_button",
+                    or is_current and "yellow_slot_button"
+                    or "slot_button",
             }
-            -- Fluid-only recipes are always shown at "normal": fluids have
-            -- no quality, so the quality badge would be meaningless there.
-            local q = machine.recipe_quality(recipe, state.quality)
-            cell.elem_value = { name = recipe.name, quality = q }
-            set_cell_tooltip(cell, recipe.name, q)
+            set_cell_elem_and_tooltip(cell, recipe.name, q, use_quality)
             column = column + 1
         end
         -- Pad to the end of the row so the next subgroup starts on a new line.
@@ -262,32 +320,48 @@ end
 
 --- @param player LuaPlayer
 --- @param detached boolean
-local function build_window(player, detached)
+--- @param preserve_session boolean|nil Keep search & quality across live rebuilds.
+local function build_window(player, detached, preserve_session)
     local state = get_state(player)
     local anchor = get_anchor(state)
     if not anchor then return end
     local entity = state.entity
     if not entity or not entity.valid then return end
 
-    -- Fresh open: the picker always starts from Normal quality and an empty,
-    -- closed search field (state lives only until the picker is closed;
-    -- wheel/quality buttons and typing update them in place without a
-    -- rebuild).
-    state.quality = "normal"
-    state.search = ""
-    state.search_open = false
-    local editor = player.controller_type == defines.controllers.editor
-    local available_qualities = get_available_qualities(player)
+    -- Capture screen position BEFORE destroying the existing detached window.
+    local old_panel = detached and player.gui.screen["rh-window"] or nil
+    local old_location = old_panel and old_panel.location or nil
+    local was_opened = old_panel ~= nil and player.opened == old_panel
 
-    local use_quality = editor or #available_qualities > 1
-    local window
+    local available_qualities = get_available_qualities(player)
+    local use_quality = #available_qualities > 1
+
+    if preserve_session then
+        state.search = state.search or ""
+        state.search_open = state.search_open == true
+        if not use_quality or not quality.quality_index(available_qualities, state.quality) then
+            state.quality = "normal"
+        end
+    else
+        -- Fresh open: the picker starts from Normal quality and an empty,
+        -- closed search field.
+        state.quality = "normal"
+        state.search = ""
+        state.search_open = false
+    end
+
+    if was_opened then
+        -- Prevent the synchronous on_gui_closed triggered by clearing
+        -- player.opened from closing state.window_open or playing a sound.
+        state.rebuilding = true
+        player.opened = nil
+    end
     destroy_guis(player)
+    state.rebuilding = nil
+    state.window_open = true
+
+    local window
     if detached then
-        -- Preserve screen position across rebuilds (e.g. search toggle):
-        -- force_auto_center only on the very first open, otherwise the window
-        -- jumps back to the center of the screen.
-        local old_panel = player.gui.screen["rh-window"]
-        local old_location = old_panel and old_panel.location or nil
         -- Independent screen window: survives closing the machine window and
         -- floats above the vanilla chooser backdrop.
         window = player.gui.screen.add {
@@ -310,7 +384,7 @@ local function build_window(player, detached)
             style = "frame",
         }
     end
-    window.style.width = 448
+    window.style.width = GRID_WIDTH + 48
     window.style.vertically_stretchable = false
     local display_resolution = player.display_resolution
     local display_scale = player.display_scale
@@ -319,6 +393,11 @@ local function build_window(player, detached)
         window.style.maximal_height =
             math.max(200, math.floor(display_resolution.height / display_scale) - 72)
     end
+
+    local proto = machine.machine_prototype(entity)
+    local ok_title, title_key = pcall(function() return proto.gui_title_key end)
+    local title_caption = (ok_title and title_key and title_key ~= "")
+        and { title_key } or { "rh.panel-title" }
 
     -- Title bar, built like vanilla windows: frame_header_flow (spacing 8,
     -- bottom pad 4) with title label + stretching spacer, search field and
@@ -332,7 +411,7 @@ local function build_window(player, detached)
     title_flow.add {
         type = "label",
         style = "frame_title",
-        caption = { "rh.panel-title" },
+        caption = title_caption,
     }
     local pusher = title_flow.add {
         type = "empty-widget",
@@ -391,9 +470,10 @@ local function build_window(player, detached)
         column_count = 6,
         style = "rh_group_table",
     }
+    local recipes = machine.all_machine_recipes(entity, player)
     local groups = {}
     local seen = {}
-    for _, recipe in ipairs(machine.all_machine_recipes(entity, player)) do
+    for _, recipe in ipairs(recipes) do
         local group = recipe.group.name
         if not seen[group] then
             seen[group] = true
@@ -406,7 +486,7 @@ local function build_window(player, detached)
     if not state.group or not seen[state.group] then
         state.group = groups[1] and groups[1].name or nil
     end
-    local counts = machine.group_match_counts(entity, player, state.search or "")
+    local counts = machine.group_match_counts(entity, player, state.search or "", recipes)
     local searching = (state.search or "") ~= ""
     -- Vanilla behavior: auto-switch to the first group with matches.
     if searching and state.group and not counts[state.group] then
@@ -423,7 +503,7 @@ local function build_window(player, detached)
             type = "sprite-button",
             name = "rh-group-" .. group.name,
             sprite = "item-group/" .. group.name,
-            tooltip = { "item-group-name." .. group.name },
+            tooltip = group.localised_name,
             tags = { action = "group", group = group.name },
             style = "rh_tab_button",
         }
@@ -449,20 +529,18 @@ local function build_window(player, detached)
     }
     scroll.vertical_scroll_policy = "auto"
     scroll.horizontal_scroll_policy = "never"
-    -- Vanilla geometry: exactly 10 columns of 40px, scrollbar outside.
-    scroll.style.width = 400
+    -- Vanilla geometry: RECIPE_GRID_COLUMNS columns of 40px, scrollbar outside.
+    scroll.style.width = GRID_WIDTH
     scroll.add {
         type = "flow",
         name = "rh-recipe-grid",
         direction = "vertical",
         style = "packed_vertical_flow",
     }
-    build_grid(player, scroll)
+    build_grid(player, scroll, recipes, use_quality)
 
     -- Quality picker row at the bottom: vanilla subfooter_frame (dark bar,
-    -- 36px) with a label and a packed row of tool_button quality buttons.
-    -- Sits inside the deep body frame, at its bottom (like the vanilla
-    -- subfooter at y = tabbed-pane height).
+    -- 36px) with a label and a packed row of quality buttons.
     if use_quality then
         local row = body.add {
             type = "frame",
@@ -477,11 +555,8 @@ local function build_window(player, detached)
             direction = "horizontal",
             style = "player_input_horizontal_flow",
         }
-        -- Hint tooltip on the label; the ⓘ marker is colored text in the
-        -- vanilla info_label style (blue, like RecipeBook's section counts).
-        -- Rich text [img=...] would render at the sprite prototype's fixed
-        -- (too large) size, and a separate sprite element can't be scaled
-        -- down either.
+        -- Inline [img=info] badge in the label caption, paired with the
+        -- dynamic quality-cycle-hint tooltip showing the player's keybinds.
         inner.add {
             type = "label",
             caption = { "rh.quality-label-with-info" },
@@ -495,19 +570,15 @@ local function build_window(player, detached)
             style = "packed_horizontal_flow",
         }
         for _, q in ipairs(available_qualities) do
-            local button = selector.add {
+            selector.add {
                 type = "sprite-button",
                 name = "rh-set-quality-" .. q.name,
                 sprite = "quality/" .. q.name,
-                tooltip = { "quality-name." .. q.name },
+                tooltip = q.localised_name,
                 tags = { action = "set-quality", quality = q.name },
                 style = (state.quality == q.name)
-                    and "yellow_slot_button" or "tool_button",
+                    and "rh_quality_button_selected" or "tool_button",
             }
-            if state.quality == q.name then
-                -- yellow_slot_button is a 40px slot; shrink to quality size.
-                button.style.size = 28
-            end
         end
     end
 
@@ -565,41 +636,9 @@ local function update_quality_row(panel, selected_quality)
     for _, button in ipairs(selector.children) do
         if button.tags and button.tags.action == "set-quality" then
             local selected = (button.tags.quality == selected_quality)
-            button.style = selected and "yellow_slot_button" or "tool_button"
-            if selected then
-                button.style.size = 28
-            end
+            button.style = selected and "rh_quality_button_selected" or "tool_button"
         end
     end
-end
-
---- @param player LuaPlayer
---- @return LuaGuiElement|nil
-local function get_panel(player)
-    return player.gui.screen["rh-window"] or player.gui.relative["rh-window"]
-end
-
--- Picker content (tabs, scroll, quality row) lives inside the
--- inside_deep_frame wrapper ("rh-body").
---- @param player LuaPlayer
---- @return LuaGuiElement|nil
-local function get_body(player)
-    local panel = get_panel(player)
-    return panel and panel["rh-body"] or nil
-end
-
---- @param player LuaPlayer
---- @return LuaGuiElement|nil
-local function get_scroll(player)
-    local body = get_body(player)
-    return body and body["rh-content"] and body["rh-content"]["rh-scroll"] or nil
-end
-
---- @param player LuaPlayer
---- @return LuaGuiElement|nil
-local function get_tabs(player)
-    local body = get_body(player)
-    return body and body["rh-group-tabs"] or nil
 end
 
 -- Vanilla-like search toggle: the field already exists in the header (hidden),
@@ -641,25 +680,71 @@ local function set_search_open(player, open)
     end
 end
 
+--- Open or focus the search field inside an already-open picker panel.
+--- @param player LuaPlayer
+local function focus_search(player)
+    local panel = get_panel(player)
+    if not panel then return end
+    local state = get_state(player)
+    if not state.search_open then
+        set_search_open(player, true)
+        return
+    end
+    local title = panel["rh-title"]
+    local search_box = title and title["rh-search"]
+    if search_box and search_box.valid then
+        search_box.focus()
+        search_box.select_all()
+    end
+end
+
 --- @param player LuaPlayer
 local function apply_quality_change(player)
     local panel = get_panel(player)
     if not panel then return end
-    update_quality_row(panel, get_state(player).quality)
+    local state = get_state(player)
+    update_quality_row(panel, state.quality)
+    pcall(function()
+        player.play_sound { path = "utility/change_quality" }
+    end)
+
     local scroll = get_scroll(player)
-    if scroll then
-        build_grid(player, scroll)
+    local grid = scroll and scroll["rh-recipe-grid"]
+    local grid_table = grid and grid["rh-recipe-table"]
+    local entity = state.entity
+    if not grid_table or not entity or not entity.valid then return end
+
+    local use_quality = panel_uses_quality(player)
+    local current, current_quality = entity.get_recipe()
+    local current_recipe_name = current and current.name or nil
+    local current_quality_name = current_quality and current_quality.name or "normal"
+
+    -- Update cells in place instead of rebuilding the whole grid: preserves
+    -- scroll offset and avoids re-scanning entity.force.recipes.
+    for _, cell in ipairs(grid_table.children) do
+        local tags = cell.tags
+        if tags and tags.action == "recipe" then
+            local recipe_name = tags.recipe --[[@as string]]
+            local proto = prototypes.recipe[recipe_name]
+            local q = (use_quality and proto)
+                and machine.recipe_quality(proto, state.quality) or "normal"
+            set_cell_elem_and_tooltip(cell, recipe_name, q, use_quality)
+            if not tags.surface_bad then
+                local is_current = current_recipe_name == recipe_name
+                    and current_quality_name == q
+                cell.style = is_current and "yellow_slot_button" or "slot_button"
+            end
+        end
     end
 end
 
---- Cycle the selected quality with the mouse wheel; no wrap-around.
+--- Cycle the selected quality with the mouse wheel / controls; no wrap-around.
 --- @param player LuaPlayer
 --- @param direction integer +1 = higher quality, -1 = lower.
 local function cycle_quality(player, direction)
     local state = get_state(player)
-    -- Wheel cycles only through qualities available to the player
-    -- (all of them in the editor).
     local qualities = get_available_qualities(player)
+    if #qualities <= 1 then return end
     local index = quality.quality_index(qualities, state.quality) or 1
     -- No wrap-around: clamp at the bottom (normal) and top (highest quality).
     local new_index = index + direction
@@ -675,6 +760,7 @@ return {
     get_scroll = get_scroll,
     get_tabs = get_tabs,
     set_search_open = set_search_open,
+    focus_search = focus_search,
     build_side_window_button = build_side_window_button,
     build_grid = build_grid,
     build_window = build_window,

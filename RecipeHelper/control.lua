@@ -1,8 +1,8 @@
 -- RecipeHelper: control stage (event wiring).
 --
 -- Modules:
---   scripts/machine.lua   -- machine/recipe queries, recipe-change disposal
---   scripts/quality.lua   -- quality helpers (used from actions.lua)
+--   scripts/machine.lua   -- machine/recipe queries, safe recipe switching & disposal
+--   scripts/quality.lua   -- quality helpers (used from actions.lua / gui.lua)
 --   scripts/state.lua     -- per-player state and entity binding
 --   scripts/gui.lua       -- picker GUI construction
 --   scripts/actions.lua   -- on_gui_click action bodies (shared with tests)
@@ -20,20 +20,36 @@ local get_state = state.get_state
 local bind_entity = state.bind_entity
 local resolve_entity = state.resolve_entity
 
+-- Rebuild open machine side buttons deterministically in on_init and
+-- on_configuration_changed (avoids on_load mutating state on a single peer).
+local function rebuild_opened_guis()
+    for _, player in pairs(game.players) do
+        gui.destroy_guis(player)
+        local state = get_state(player)
+        state.window_open = false
+        state.rebuilding = nil
+        local entity = player.opened
+        if entity and entity.valid
+            and machine.is_supported(entity)
+            and machine.can_player_edit_recipe(player, entity) then
+            bind_entity(state, entity)
+            state.had_recipe = entity.get_recipe() ~= nil
+            state.circuit_recipe = machine.is_recipe_circuit_controlled(entity)
+            gui.build_side_window_button(player)
+        else
+            state.entity = nil
+            state.entity_signature = nil
+        end
+    end
+end
+
 script.on_init(function()
     storage.players = {}
     -- flib first (resets its translation storage), then the dictionary:
     -- flib starts translating on the next tick.
     flib_dictionary.on_init()
     dictionary.build()
-end)
-
--- Flag for checking if any machine GUI is opened after loading the game
-local check_opened_on_first_tick = false
-
--- on_load can't touch the GUI; flag a first-tick rebuild instead.
-script.on_load(function()
-    check_opened_on_first_tick = true
+    rebuild_opened_guis()
 end)
 
 script.on_event(defines.events.on_gui_opened, function(event)
@@ -47,32 +63,35 @@ script.on_event(defines.events.on_gui_opened, function(event)
         return
     end
 
+    local state = get_state(player)
     local entity = event.entity
-    if entity and entity.valid and machine.is_supported(entity) then
-        local state = get_state(player)
+    if entity and entity.valid
+        and machine.is_supported(entity)
+        and machine.can_player_edit_recipe(player, entity) then
         if state.entity ~= entity then
             state.groups = state.groups or {}
             state.group = state.groups[machine.machine_key(entity)] or nil
         end
         bind_entity(state, entity)
         local has_recipe = entity.get_recipe() ~= nil
+        local circuit = machine.is_recipe_circuit_controlled(entity)
+        local blocked = circuit or machine.is_recipe_locked(entity)
         state.had_recipe = has_recipe
-        state.circuit_recipe = machine.is_recipe_circuit_controlled(entity)
+        state.circuit_recipe = circuit
+        local replace = player.mod_settings["rh-replace-pickers"].value
         if state.window_open then
             -- A previous picker may still live as a detached window.
             local screen_panel = player.gui.screen["rh-window"]
             if screen_panel then
                 screen_panel.destroy()
             end
-            local replace = player.mod_settings["rh-replace-pickers"].value
-            if not has_recipe and replace
-                and not state.circuit_recipe then
+            if not has_recipe and replace and not blocked then
                 -- build_window also binds the window to player.opened, which
                 -- dismisses the machine window in the same step.
                 gui.build_window(player, true)
             else
-                -- Recipe picked (or replacement disabled): reopen with just
-                -- the toggle button, not an already-expanded panel.
+                -- Recipe picked (or replacement disabled / machine locked):
+                -- reopen with just the toggle button, not an already-expanded panel.
                 state.window_open = false
                 gui.destroy_guis(player)
                 gui.build_side_window_button(player)
@@ -80,20 +99,18 @@ script.on_event(defines.events.on_gui_opened, function(event)
         else
             gui.build_side_window_button(player)
             -- Open our picker right away when the machine has no recipe set
-            -- (replaces the need to click the vanilla empty slot); machines
-            -- with the recipe controlled via circuitry behave like vanilla:
+            -- (replaces the need to click the vanilla empty slot); blocked
+            -- machines (circuit-set or recipe_locked) behave like vanilla:
             -- the plain machine interface, no picker.
-            if not has_recipe
-                and player.mod_settings["rh-replace-pickers"].value
-                and not machine.is_recipe_circuit_controlled(entity) then
-                -- Detached screen window; binding it to player.opened (for
-                -- Esc/E close) also dismisses the machine window together
-                -- with the vanilla chooser.
+            if not has_recipe and replace and not blocked then
                 state.window_open = true
                 gui.build_window(player, true)
             end
         end
     else
+        state.window_open = false
+        state.entity = nil
+        state.entity_signature = nil
         gui.destroy_guis(player)
     end
 end)
@@ -102,17 +119,18 @@ script.on_event(defines.events.on_gui_closed, function(event)
     local player = game.get_player(event.player_index)
     if not player then return end
     local state = get_state(player)
+    if state.rebuilding then
+        state.rebuilding = nil
+        return
+    end
     -- Keep a detached picker alive when the machine window (or the vanilla
     -- chooser on top of it) is dismissed; it is an independent window.
     if player.gui.screen["rh-window"] then
         if event.element ~= nil and event.element.valid
             and event.element.name == "rh-window" then
             -- The player closed our own window (Esc/E or the close button):
-            -- destroy it and leave the toggle button, like the X path.
-            -- Vanilla plays the window-close sound for built-in GUIs only;
-            -- scripted windows get none, so play it here. Our own rebuilds
-            -- destroying the opened element also raise this event -- those
-            -- are suppressed via state.suppress_close_sound.
+            -- destroy it and clean up; only rebuild the toggle button when
+            -- the underlying machine window is still open.
             state.window_open = false
             local suppressed = state.suppress_close_sound
             state.suppress_close_sound = nil
@@ -120,17 +138,27 @@ script.on_event(defines.events.on_gui_closed, function(event)
                 gui.play_close_sound(player)
             end
             gui.destroy_guis(player)
-            gui.build_side_window_button(player)
+            if state.entity and state.entity.valid and player.opened == state.entity then
+                gui.build_side_window_button(player)
+            elseif not suppressed then
+                state.entity = nil
+                state.entity_signature = nil
+            end
         end
         return
     end
     state.window_open = false
+    state.entity = nil
+    state.entity_signature = nil
     gui.destroy_guis(player)
 end)
 
 -- Click handling lives in scripts/actions.lua, factored out so tests can
 -- call the action logic directly (headless runs cannot simulate clicks).
+-- Ignore right/middle clicks and Alt+clicks (reserved for Factoriopedia).
 script.on_event(defines.events.on_gui_click, function(event)
+    if event.button ~= defines.mouse_button_type.left or event.alt then return end
+    if not event.element or not event.element.valid then return end
     local player = game.get_player(event.player_index)
     if not player then return end
     actions.handle_action(player, event.element.tags or {})
@@ -144,11 +172,14 @@ local function refresh_search_results(player)
     local scroll = gui.get_panel(player) and gui.get_scroll(player)
     if not scroll then return end
     local entity = state.entity
+    local recipes
     if entity and entity.valid then
+        recipes = machine.all_machine_recipes(entity, player)
         -- Dim/disable tabs of groups with no search matches; auto-switch if the
         -- selected group has none (vanilla behavior).
-        local searching = (state.search or "") ~= ""
-        local counts = machine.group_match_counts(entity, player, state.search)
+        local search = state.search or ""
+        local searching = search ~= ""
+        local counts = machine.group_match_counts(entity, player, search, recipes)
         local tabs = gui.get_tabs(player)
         if tabs then
             local current_has_matches = not searching or counts[state.group] ~= nil
@@ -164,7 +195,7 @@ local function refresh_search_results(player)
             gui.update_tab_states(tabs, state, counts, searching)
         end
     end
-    gui.build_grid(player, scroll)
+    gui.build_grid(player, scroll, recipes)
 end
 
 script.on_event(defines.events.on_gui_text_changed, function(event)
@@ -173,6 +204,32 @@ script.on_event(defines.events.on_gui_text_changed, function(event)
     if not player then return end
     get_state(player).search = event.text
     refresh_search_results(player)
+end)
+
+-- Confirming search with Enter picks the recipe when there is a single match.
+script.on_event(defines.events.on_gui_confirmed, function(event)
+    local element = event.element
+    if not element or not element.valid or element.name ~= "rh-search" then return end
+    local player = game.get_player(event.player_index)
+    if not player then return end
+    local state = get_state(player)
+    local query = machine.lower(state.search or "")
+    if query == "" then return end
+    local entity = state.entity
+    if not entity or not entity.valid then return end
+    local search_strings = machine.get_search_strings(player)
+    local match
+    for _, recipe in ipairs(machine.all_machine_recipes(entity, player)) do
+        if machine.search_matches(recipe, player, query, search_strings) then
+            if match then
+                return
+            end
+            match = recipe
+        end
+    end
+    if match then
+        actions.pick_recipe(player, match.name)
+    end
 end)
 
 -- flib raises this per player once their language's dictionary is translated:
@@ -191,17 +248,22 @@ script.on_event(defines.events.on_string_translated, flib_dictionary.on_string_t
 
 script.on_event("rh-wheel-up", function(event)
     local player = game.get_player(event.player_index)
-    -- state.open never existed as an assigned field; the actual "picker is
-    -- visible" signal is the presence of the panel element.
     if player and gui.get_panel(player) then
-        gui.cycle_quality(player, 1) -- scroll up = higher quality
+        gui.cycle_quality(player, 1) -- higher quality
     end
 end)
 
 script.on_event("rh-wheel-down", function(event)
     local player = game.get_player(event.player_index)
     if player and gui.get_panel(player) then
-        gui.cycle_quality(player, -1) -- scroll down = lower quality
+        gui.cycle_quality(player, -1) -- lower quality
+    end
+end)
+
+script.on_event("rh-focus-search", function(event)
+    local player = game.get_player(event.player_index)
+    if player and gui.get_panel(player) then
+        gui.focus_search(player)
     end
 end)
 
@@ -209,21 +271,6 @@ script.on_event(defines.events.on_tick, function()
     -- Drives flib's per-language translation batches.
     flib_dictionary.on_tick()
 
-    if check_opened_on_first_tick then
-        check_opened_on_first_tick = false
-        for _, player in ipairs(game.connected_players) do
-            local entity = player.opened
-            if entity and entity.valid and machine.is_supported(entity) then
-                local state = get_state(player)
-                bind_entity(state, entity)
-                state.window_open = false
-                state.had_recipe = entity.get_recipe() ~= nil
-                state.circuit_recipe = machine.is_recipe_circuit_controlled(entity)
-                gui.build_side_window_button(player)
-            end
-        end
-        return
-    end
     -- The vanilla recipe chooser is invisible to player.opened/opened_gui_type
     -- and fires no events (anchored select_recipe GUIs track the machine window
     -- itself, not the chooser). But clicking the vanilla change-recipe button
@@ -231,40 +278,73 @@ script.on_event(defines.events.on_tick, function()
     -- transition and open our picker in the chooser's place.
     for _, player in ipairs(game.connected_players) do
         local state = storage.players and storage.players[player.index]
-        -- Cheap early-outs first: with no open GUI (or replacement disabled)
-        -- none of the work below can apply, so skip resolve_entity's
-        -- LuaObject churn on idle ticks.
-        if state and player.opened ~= nil
-            and player.mod_settings["rh-replace-pickers"].value
-            and resolve_entity(player)
-            and player.opened == state.entity then
-            local has_recipe = state.entity.get_recipe() ~= nil
-            local circuit = machine.is_recipe_circuit_controlled(state.entity)
-            -- Keep the toggle button in sync with the vanilla circuit lock:
-            -- it may change while the machine window stays open (the button is
-            -- only (re)built on GUI open). Rebuild when it went stale.
-            local button = player.gui.relative["rh-toggle-button"]
-            if button then
-                if button.enabled == circuit then
-                    button.enabled = not circuit
+        if state then
+            -- Close a detached picker if its target entity died, became uneditable, or locked.
+            if state.window_open and player.gui.screen["rh-window"] then
+                local ent = state.entity
+                if not ent or not ent.valid
+                    or not machine.can_player_edit_recipe(player, ent)
+                    or machine.is_recipe_change_blocked(ent) then
+                    state.window_open = false
+                    state.entity = nil
+                    state.entity_signature = nil
+                    gui.destroy_guis(player)
                 end
             end
-            if not has_recipe and state.had_recipe and not circuit then
-                -- The vanilla change-recipe button just cleared the recipe and
-                -- opened the vanilla chooser: replace both with our detached
-                -- picker. Circuit-controlled machines are excluded: a "cleared"
-                -- recipe there means the change is blocked by leftovers, the
-                -- picker must not open.
-                gui.open_detached_picker(player)
-            elseif not has_recipe and state.circuit_recipe and not circuit then
-                -- "Set recipe" circuit mode was just turned off on a machine
-                -- with no recipe set (none was set, or the change was blocked
-                -- by leftovers): vanilla opens its picker in response --
-                -- replace it with ours, like the cleared-recipe case above.
-                gui.open_detached_picker(player)
+
+            if player.opened_gui_type == defines.gui_type.entity
+                and resolve_entity(player)
+                and player.opened == state.entity then
+                local ent = state.entity
+                local has_recipe = ent.get_recipe() ~= nil
+                local circuit = machine.is_recipe_circuit_controlled(ent)
+                local locked = machine.is_recipe_locked(ent)
+                local blocked = circuit or locked
+
+                -- Keep the toggle button and inline picker in sync with
+                -- circuit lock / recipe_locked even if rh-replace-pickers is off.
+                local button = player.gui.relative["rh-toggle-button"]
+                if locked then
+                    if button then
+                        button.destroy()
+                    end
+                    if player.gui.relative["rh-window"] then
+                        state.window_open = false
+                        gui.destroy_guis(player)
+                    end
+                else
+                    if circuit and player.gui.relative["rh-window"] then
+                        state.window_open = false
+                        gui.destroy_guis(player)
+                        gui.build_side_window_button(player)
+                        button = player.gui.relative["rh-toggle-button"]
+                    elseif not button and not player.gui.relative["rh-window"]
+                        and not state.window_open
+                        and player.mod_settings["rh-show-button"].value
+                        and machine.can_player_edit_recipe(player, ent) then
+                        gui.build_side_window_button(player)
+                        button = player.gui.relative["rh-toggle-button"]
+                    end
+                    if button and button.enabled == circuit then
+                        button.enabled = not circuit
+                    end
+                end
+
+                if player.mod_settings["rh-replace-pickers"].value and not blocked then
+                    if not has_recipe and state.had_recipe then
+                        -- The vanilla change-recipe button just cleared the recipe and
+                        -- opened the vanilla chooser: replace both with our detached picker.
+                        gui.open_detached_picker(player)
+                    elseif not has_recipe and state.circuit_recipe and not circuit then
+                        -- "Set recipe" circuit mode was just turned off on a machine
+                        -- with no recipe set: vanilla opens its picker -- replace it.
+                        gui.open_detached_picker(player)
+                    end
+                end
+
+                state.had_recipe = has_recipe
+                state.circuit_recipe = circuit
             end
-            state.had_recipe = has_recipe
-            state.circuit_recipe = circuit
         end
     end
 end)
@@ -273,18 +353,14 @@ end)
 -- dies and the game may swap the open window to the real entity without
 -- firing on_gui_opened. Rebind to the built entity (same name, same tile)
 -- and rebuild our GUIs so the picker keeps working.
---- Rebind the just-built machine when it replaced our bound ghost at the
---- same position (bots construct without on_gui_opened).
 --- @param event EventData.on_built_entity|EventData.on_robot_built_entity
----     |EventData.script_raised_built
+---     |EventData.on_space_platform_built_entity|EventData.script_raised_built
 local function on_entity_built(event)
     local built = event.entity
-    -- Same whitelist as everywhere else: supported machine type AND at least
-    -- one crafting category (machines with none have nothing to pick).
     if not built or not built.valid or not machine.is_supported(built) then
         return
     end
-    for _, player in pairs(game.players) do
+    for _, player in ipairs(game.connected_players) do
         local state = storage.players and storage.players[player.index]
         if state and state.entity and not state.entity.valid
             and state.entity_signature then
@@ -297,8 +373,9 @@ local function on_entity_built(event)
                 state.had_recipe = built.get_recipe() ~= nil
                 state.circuit_recipe = machine.is_recipe_circuit_controlled(built)
                 if state.window_open then
-                    -- Re-render the open picker against the real entity.
-                    gui.build_window(player, gui.is_detached(player))
+                    -- Re-render the open picker against the real entity, keeping
+                    -- current search/quality/screen position.
+                    gui.build_window(player, gui.is_detached(player), true)
                 elseif player.opened == built then
                     gui.build_side_window_button(player)
                 end
@@ -307,51 +384,122 @@ local function on_entity_built(event)
     end
 end
 
+local BUILT_FILTERS = {
+    { filter = "type", type = "assembling-machine" },
+    { filter = "type", type = "rocket-silo" },
+}
+
 -- Player, bot and script construction all fire these in 2.0 and 2.1
--- (there is no unified on_entity_builded event).
-script.on_event(defines.events.on_built_entity, on_entity_built)
-script.on_event(defines.events.on_robot_built_entity, on_entity_built)
-script.on_event(defines.events.on_space_platform_built_entity, on_entity_built)
-script.on_event(defines.events.script_raised_built, on_entity_built)
+-- (there is no unified built event).
+script.on_event(defines.events.on_built_entity, on_entity_built, BUILT_FILTERS)
+script.on_event(defines.events.on_robot_built_entity, on_entity_built, BUILT_FILTERS)
+script.on_event(defines.events.on_space_platform_built_entity, on_entity_built, BUILT_FILTERS)
+script.on_event(defines.events.script_raised_built, on_entity_built, BUILT_FILTERS)
 
 script.on_configuration_changed(function()
     -- Recipe names may have changed (mod updates): rebuild the flib storage
     -- and the dictionary; flib re-translates the queued languages.
     flib_dictionary.on_init()
     dictionary.build()
-    for _, player in pairs(game.players) do
-        gui.destroy_guis(player)
-        local state = get_state(player)
-        state.window_open = false
+    rebuild_opened_guis()
+end)
+
+-- Keep open GUIs in sync when runtime-per-user settings change.
+script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
+    local setting = event.setting
+    if setting ~= "rh-show-button"
+        and setting ~= "rh-replace-pickers"
+        and setting ~= "rh-show-parameters" then
+        return
+    end
+    local player = event.player_index and game.get_player(event.player_index)
+    if not player then return end
+    local state = storage.players and storage.players[player.index]
+    if not state then return end
+
+    if setting == "rh-show-parameters" then
+        if state.window_open and gui.get_panel(player)
+            and state.entity and state.entity.valid then
+            gui.build_window(player, gui.is_detached(player), true)
+        end
+        return
+    end
+
+    if state.window_open then
+        local detached = player.gui.screen["rh-window"] ~= nil
+        local allowed
+        if detached then
+            allowed = player.mod_settings["rh-replace-pickers"].value
+        else
+            allowed = player.mod_settings["rh-show-button"].value
+        end
+        if not allowed then
+            state.window_open = false
+            gui.destroy_guis(player)
+            if player.opened == state.entity then
+                gui.build_side_window_button(player)
+            else
+                state.entity = nil
+                state.entity_signature = nil
+            end
+        end
+    elseif setting == "rh-show-button"
+        and state.entity and state.entity.valid
+        and player.opened == state.entity then
+        gui.build_side_window_button(player)
     end
 end)
 
--- Turning a setting off while a picker is open must not leave an orphan GUI.
-script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-    if event.setting ~= "rh-show-button"
-        and event.setting ~= "rh-replace-pickers" then
+--- Refresh (or close if no longer permitted) an open picker for `player`.
+--- @param player LuaPlayer
+local function refresh_open_picker(player)
+    local state = storage.players and storage.players[player.index]
+    if not state or not state.window_open or not gui.get_panel(player) then
         return
     end
+    local entity = state.entity
+    if not entity or not entity.valid or not machine.can_player_edit_recipe(player, entity) then
+        state.window_open = false
+        state.entity = nil
+        state.entity_signature = nil
+        gui.destroy_guis(player)
+        return
+    end
+    gui.build_window(player, gui.is_detached(player), true)
+end
+
+local function on_research_changed(event)
+    local force = event.research and event.research.force
+    if not force then return end
     for _, player in ipairs(game.connected_players) do
-        local state = storage.players and storage.players[player.index]
-        if state and state.window_open then
-            local detached = player.gui.screen["rh-window"] ~= nil
-            -- Detached windows belong to the replacement logic, the button
-            -- panel to the button setting.
-            local allowed
-            if detached then
-                allowed = player.mod_settings["rh-replace-pickers"].value
-            else
-                allowed = player.mod_settings["rh-show-button"].value
-            end
-            if not allowed then
-                state.window_open = false
-                gui.destroy_guis(player)
-                if player.opened == state.entity then
-                    gui.build_side_window_button(player)
-                end
-            end
+        if player.force == force then
+            refresh_open_picker(player)
         end
+    end
+end
+
+script.on_event(defines.events.on_research_finished, on_research_changed)
+script.on_event(defines.events.on_research_reversed, on_research_changed)
+
+script.on_event(defines.events.on_player_controller_changed, function(event)
+    local player = game.get_player(event.player_index)
+    if not player then return end
+    refresh_open_picker(player)
+    local state = storage.players and storage.players[player.index]
+    if state and not state.window_open
+        and state.entity and state.entity.valid
+        and player.opened == state.entity then
+        if machine.can_player_edit_recipe(player, state.entity) then
+            gui.build_side_window_button(player)
+        else
+            gui.destroy_guis(player)
+        end
+    end
+end)
+
+script.on_event(defines.events.on_player_removed, function(event)
+    if storage.players then
+        storage.players[event.player_index] = nil
     end
 end)
 
@@ -364,6 +512,8 @@ if script.active_mods["factorio-test"] then
         "tests/quality",
         "tests/state",
         "tests/actions",
+        "tests/gui",
+        "tests/control",
     }, {
         load_luassert = true,
     })

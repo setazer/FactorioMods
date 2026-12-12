@@ -1,4 +1,62 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.2.14
+Date: 12. 12. 2026.
+  Features:
+    - Removed hard dependency on the quality mod; RecipeHelper now works in base game without DLC and with third-party quality mods
+    - Added Ctrl+F (focus-search) shortcut support to open/focus search, and Enter to pick a single search match
+    - Added "Show parameter recipes" per-user setting to optionally include blueprint parameter recipes (parameter-0..9)
+    - Added support for modded rocket silos without a fixed recipe
+  Changes:
+    - Linked quality cycling controls to vanilla cycle-quality-up / cycle-quality-down bindings (respects player keybinds and gamepad)
+    - Updated search and quality hint tooltips to display dynamic control keybindings
+    - Preserved item durability, spoilage, and equipment grids when changing recipes by transferring real item stacks before set_recipe
+    - Routed removed items in Remote View / out-of-reach to the machine's position (marked for deconstruction) or space platform hub instead of spilling at the camera position
+    - Highlighted the active recipe slot only when both recipe and quality match; used machine gui_title_key and prototype localised_name for tabs, qualities, and surface properties
+    - Respected Factorio 2.1 RecipePrototype.can_set_quality and added native change_quality sound on quality cycling
+    - Refreshed open picker automatically on research completion/reversal and controller changes
+  Optimizations:
+    - Updated recipe cells in place when cycling quality instead of rebuilding the grid
+    - Added entity-type event filters on entity built handlers and cached lowercased localised search strings
+    - Eliminated redundant recipe-list scans during picker open and search
+  Bugfixes:
+    - Fixed potential multiplayer desync caused by mutating GUI/storage from an on_load tick flag
+    - Fixed picker attaching to machines with fixed_recipe (e.g. Space Age captive-biter-spawner) and hid the toggle button when entity.recipe_locked is set
+    - Fixed right-click, middle-click, and Alt+click (Factoriopedia) triggering recipe selection
+    - Fixed detached picker losing its dragged screen position on rebuild
+    - Fixed toggle button lock state not syncing when "Replace vanilla recipe pickers" is disabled, and runtime setting changes not updating an open machine's toggle button
+    - Fixed empty quality bar appearing in Map Editor when no extra qualities exist, height collapse on "Nothing found", and grid clipping with wider inventory_width
+    - Fixed dead detached picker staying open if the machine is destroyed, and orphaned toggle button left in relative GUI on close
+    - Fixed picker showing modded recipes that exceed a machine's ingredient_count, max_item_product_count, or fluidbox limits, and enforced player permissions / force / spectator checks
+---------------------------------------------------------------------------------------------------
+Version: 1.1.14
+Date: 12. 12. 2026.
+  Features:
+    - Removed hard dependency on the quality mod; RecipeHelper now works in base game without DLC and with third-party quality mods
+    - Added Ctrl+F (focus-search) shortcut support to open/focus search, and Enter to pick a single search match
+    - Added "Show parameter recipes" per-user setting to optionally include blueprint parameter recipes (parameter-0..9)
+    - Added support for modded rocket silos without a fixed recipe
+  Changes:
+    - Linked quality cycling controls to vanilla cycle-quality-up / cycle-quality-down bindings (respects player keybinds and gamepad)
+    - Updated search and quality hint tooltips to display dynamic control keybindings
+    - Preserved item durability, spoilage, and equipment grids when changing recipes by transferring real item stacks before set_recipe
+    - Routed removed items in Remote View / out-of-reach to the machine's position (marked for deconstruction) or space platform hub instead of spilling at the camera position
+    - Highlighted the active recipe slot only when both recipe and quality match; used prototype localised_name for tabs, qualities, and surface properties
+    - Refreshed open picker automatically on research completion/reversal and controller changes
+  Optimizations:
+    - Updated recipe cells in place when cycling quality instead of rebuilding the grid
+    - Added entity-type event filters on entity built handlers and cached lowercased localised search strings
+    - Eliminated redundant recipe-list scans during picker open and search
+  Bugfixes:
+    - Fixed potential multiplayer desync caused by mutating GUI/storage from an on_load tick flag
+    - Fixed picker attaching to machines with fixed_recipe (e.g. Space Age captive-biter-spawner) and hid the toggle button when entity.recipe_locked is set
+    - Fixed right-click, middle-click, and Alt+click (Factoriopedia) triggering recipe selection
+    - Fixed detached picker losing its dragged screen position on rebuild
+    - Fixed toggle button lock state not syncing when "Replace vanilla recipe pickers" is disabled, and runtime setting changes not updating an open machine's toggle button
+    - Fixed empty quality bar appearing in Map Editor when no extra qualities exist, height collapse on "Nothing found", and grid clipping with wider inventory_width
+    - Fixed dead detached picker staying open if the machine is destroyed, and orphaned toggle button left in relative GUI on close
+    - Fixed picker showing modded recipes that exceed a machine's ingredient_count, max_item_product_count, or fluidbox limits, and enforced player permissions / force / spectator checks
+    - Fixed recipes with additional_categories not showing in secondary crafting machines on Factorio 2.0
+---------------------------------------------------------------------------------------------------
 Version: 1.2.13
 Date: 20. 09. 2026.
   Bugfixes:

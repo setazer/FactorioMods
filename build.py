@@ -22,7 +22,7 @@ def build_mod(path, out_path, make_forced=False):
     build_path = out_path / target_name
 
     # prepare files for zip
-    shutil.copytree(path, build_path, ignore=shutil.ignore_patterns('README.md'), dirs_exist_ok=True)
+    shutil.copytree(path, build_path, ignore=shutil.ignore_patterns('README.md', 'tests', '.gitignore', '.env'), dirs_exist_ok=True)
 
     if make_forced:
         write_forced_info(build_path / 'info.json')

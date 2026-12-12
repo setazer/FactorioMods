@@ -31,7 +31,7 @@ local function quality_index(qualities, name)
     return nil
 end
 
--- LuaForce.is_quality_unlocked exists only on 2.1; LuaObjects raise on
+-- LuaForce.is_quality_unlocked exists since 2.0.7; LuaObjects raise on
 -- unknown keys, so probe once and cache.
 --- @type boolean|nil
 local has_is_quality_unlocked

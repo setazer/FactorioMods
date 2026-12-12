@@ -45,3 +45,9 @@ styles["rh_tab_button"] = {
   horizontally_stretchable = "on",
   --parent = "filter_group_tab",
 }
+
+styles["rh_quality_button_selected"] = {
+  type = "button_style",
+  parent = "yellow_slot_button",
+  size = 28,
+}
