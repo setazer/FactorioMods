@@ -1,10 +1,11 @@
 local setting_types = { "bool-setting", "int-setting", "double-setting", "string-setting", "color-setting" }
 local function change_default_value(setting, value)
-    for _, setting_type in pairs(setting_types) do
-        if data.raw[setting_type][setting] then
-            data.raw[setting_type][setting].default_value = value
-        end
-    end
+	for _, setting_type in pairs(setting_types) do
+		local bucket = data.raw[setting_type]
+		if bucket and bucket[setting] then
+			bucket[setting].default_value = value
+		end
+	end
 end
 
 if mods.TintedGhosts then

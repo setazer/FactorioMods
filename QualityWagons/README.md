@@ -1,6 +1,6 @@
 # Quality Wagons
 
-Enable quality scaling flags for wagons
+Enable quality scaling flags for vanilla and modded cargo/fluid wagons (native in Factorio 2.1+).
 
 ## Installation
 

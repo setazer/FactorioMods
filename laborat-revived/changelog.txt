@@ -1,4 +1,40 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.21.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.1 support
+    - Added Space Age frozen_patch cleanup so vanilla frozen overlays do not misalign on the custom lab sprite
+    - Added draw_as_glow to lab animation light layers for proper illumination in darkness
+  Changes:
+    - Updated research-speed-1..6 technology icons to use .icons with the vanilla constant-speed badge
+    - Consolidated animation and icon helpers and added nil checks across modded lab compatibility files
+  Bugfixes:
+    - Fixed lab item and entity icons not replacing in Factorio 2.0+ where vanilla icon_size defaults to nil
+    - Fixed Russian mod-name/mod-description locale key mismatch (laborat -> laborat-revived)
+---------------------------------------------------------------------------------------------------
+Version: 1.20.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.0 support
+    - Added Space Age frozen_patch cleanup so vanilla frozen overlays do not misalign on the custom lab sprite
+    - Added draw_as_glow to lab animation light layers for proper illumination in darkness
+  Changes:
+    - Updated research-speed-1..6 technology icons to use .icons with the vanilla constant-speed badge
+    - Consolidated animation and icon helpers and added nil checks across modded lab compatibility files
+  Bugfixes:
+    - Fixed lab item and entity icons not replacing in Factorio 2.0+ where vanilla icon_size defaults to nil
+    - Fixed Russian mod-name/mod-description locale key mismatch (laborat -> laborat-revived)
+---------------------------------------------------------------------------------------------------
+Version: 1.11.0
+Date: 13. 12. 2026.
+  Features:
+    - Added draw_as_glow to lab animation light layers for proper illumination in darkness
+  Changes:
+    - Updated research-speed-1..6 technology icons to use .icons with the vanilla constant-speed badge
+    - Consolidated animation and icon helpers and added nil checks across modded lab compatibility files
+  Bugfixes:
+    - Fixed lab item and entity icon replacement and Russian mod-name/mod-description locale key mismatch (laborat -> laborat-revived)
+---------------------------------------------------------------------------------------------------
 Version: 0.1.0
 Date: 08. 11. 2023.
   Changes:

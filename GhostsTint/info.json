@@ -1,16 +1,15 @@
 {
   "name": "GhostsTint",
-  "version": "1.1.0",
+  "version": "1.21.0",
   "title": "Ghosts Tint",
-  "description": "Change color of ghosts. Exposes all available tint settings.",
+  "description": "Change color of ghosts. Exposes all available tint settings.\n\nAssisted by Google Gemini Neon.",
   "author": "SetazeR",
   "contact": "https://github.com/setazer/FactorioMods",
   "homepage": "https://github.com/setazer/FactorioMods",
-  "factorio_version": "2.0",
-  "dependencies": [ "base >= 2.0" ],
+  "factorio_version": "2.1",
+  "dependencies": [ "base >= 2.1" ],
   "package": {
     "ignore": ["screenshots"],
     "sync_portal_details": true
   }
 }
-

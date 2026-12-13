@@ -1,0 +1,6 @@
+{
+  "devDependencies": {
+    "factorio-test-cli": "^3.9.0",
+    "factorio-test-cli-2-0": "npm:factorio-test-cli@3.8.0"
+  }
+}

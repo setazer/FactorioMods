@@ -1,3 +1,7 @@
+local function get_store()
+	return storage or global
+end
+
 ---Get type of (ghost) entity
 ---@param entity LuaEntity
 ---@return string @type for this entity or the entity contained in the ghost
@@ -19,11 +23,12 @@ end
 ---@param overwrite boolean? Always set value, if
 ---@return any # Value, or previous value if overwrite
 local function player_data_get_set_impl(player_index, prop, set, create, overwrite)
-	local data_players = global.player_data
+	local store = get_store()
+	local data_players = store.player_data
 	if not data_players then
 		if not create then return set end
 		data_players = {}
-		global.player_data = data_players
+		store.player_data = data_players
 	end
 
 	local data_player = data_players[player_index]
@@ -75,7 +80,7 @@ local player_data = {
 
 	---@param player_index uint
 	purge = function(player_index)
-		local data_players = global.player_data
+		local data_players = get_store().player_data
 		if data_players then
 			data_players[player_index] = nil
 		end

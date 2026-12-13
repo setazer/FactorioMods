@@ -10,6 +10,7 @@ data:extend(
       name = "ac-shortcut",
       order = "zzz",
       action = "lua",
+      associated_control_input = "ac-toggle-shortcut",
       technology_to_unlock = technology_to_unlock,
       toggleable = true,
       icon =
@@ -20,5 +21,11 @@ data:extend(
             scale = 1,
             flags = { "icon" }
          }
+   },
+   {
+      type = "custom-input",
+      name = "ac-toggle-shortcut",
+      key_sequence = "",
+      action = "lua"
    }
 })

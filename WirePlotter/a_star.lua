@@ -12,7 +12,9 @@ local MinPriorityQueue = require "MinPriorityQueue"
 return function(src, dst, id, neighbors, cost, approx_cost_to_dst)
 	---Nodes that need to be examined, with best-guess cost of path through node as key
 	local examine = MinPriorityQueue.new()
-	examine:insert(approx_cost_to_dst(src), src, id(src))
+	local src_id = id(src)
+	local dst_id = id(dst)
+	examine:insert(approx_cost_to_dst(src), src, src_id)
 
 	---Preceding node on current cheapest path, by lookup ID
 	---@type table<any,any>
@@ -20,11 +22,12 @@ return function(src, dst, id, neighbors, cost, approx_cost_to_dst)
 
 	---Cost of cheapest-known path from src to node, by lookup ID
 	---@type table<any,number>
-	local cost_from_start = { [id(src)] = 0 }
+	local cost_from_start = { [src_id] = 0 }
 
 	while #examine ~= 0 do
 		local cur = select(2, examine:extract())
-		if cur == dst then -- Reached destination!
+		local cur_id = id(cur)
+		if cur == dst or cur_id == dst_id then -- Reached destination!
 			-- Determine path we took
 			local path = { cur }
 			while true do
@@ -35,13 +38,15 @@ return function(src, dst, id, neighbors, cost, approx_cost_to_dst)
 			end
 		end
 
-		local cur_cost_from_start = cost_from_start[id(cur)]
+		local cur_cost_from_start = cost_from_start[cur_id]
+		local prev_node = prev[cur_id]
+		local prev_id = prev_node and id(prev_node) or nil
 		for _, neighbor in pairs(neighbors(cur)) do
-			if neighbor ~= prev[cur] then -- Quick exit
+			local neighbor_id = id(neighbor)
+			if neighbor_id ~= prev_id then -- Quick exit
 				local edge_cost = cost(cur, neighbor)
 				assert(edge_cost >= 0, "cost must be nonnegative")
 				local neighbor_cost_from_start = cur_cost_from_start + edge_cost
-				local neighbor_id = id(neighbor)
 				-- Did we find a shorter way to reach neighbor?
 				if neighbor_cost_from_start < (cost_from_start[neighbor_id] or math.huge) then
 					-- Update our data, possibly moving neighbor forward in the examine queue

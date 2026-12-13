@@ -1,0 +1,37 @@
+---------------------------------------------------------------------------------------------------
+Version: 1.21.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.1 support
+    - Added canonical column ordering by logistic_mode (basic, active, passive, storage, buffer, requester) and recipe subgroup/order syncing
+    - Added Russian localization
+  Changes:
+    - Made Warehousing dependency optional so standalone chest reordering and Warehousing forks are supported
+    - Verified items place a container or logistic-container prototype before reassigning subgroups
+  Bugfixes:
+    - Removed stray QualityWagons wagon scaling code from data-final-fixes.lua
+    - Replaced stray QualityWagons.cfg locale file with WarehousingReordered.cfg
+    - Fixed nil-safety on vanilla chest prototypes and typo in mod description
+---------------------------------------------------------------------------------------------------
+Version: 1.20.0
+Date: 13. 12. 2026.
+  Features:
+    - Added canonical column ordering by logistic_mode (basic, active, passive, storage, buffer, requester) and recipe subgroup/order syncing
+    - Added Russian localization
+  Changes:
+    - Made Warehousing dependency optional so standalone chest reordering and Warehousing forks are supported
+    - Verified items place a container or logistic-container prototype before reassigning subgroups
+  Bugfixes:
+    - Removed stray QualityWagons wagon scaling code from data-final-fixes.lua
+    - Replaced stray QualityWagons.cfg locale file with WarehousingReordered.cfg
+    - Fixed nil-safety on vanilla chest prototypes and typo in mod description
+---------------------------------------------------------------------------------------------------
+Version: 1.0.1
+Date: 2025-05-12
+  Features:
+    - Fixed thumbnail
+---------------------------------------------------------------------------------------------------
+Version: 1.0.0
+Date: 2025-05-12
+  Features:
+    - Initial release

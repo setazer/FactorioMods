@@ -1,18 +1,16 @@
 ---------------------------------------------------------------------------------------------------
-Version: %version%
-Date: %date%
+Version: 0.458.3
+Date: 13. 12. 2026.
+  Features:
+    - Added selector-combinator (UPS-friendly Selector combinator) for FFF-384
+    - Added Russian localization
   Changes:
-    - 
----------------------------------------------------------------------------------------------------
-Version: 0.458.2
-Date: 14. 04. 2025
-  Changes:
-    - 
----------------------------------------------------------------------------------------------------
-Version: 0.458.1
-Date: 14. 04. 2025
-  Changes:
-    - 
+    - Audited all 50 optional dependencies against the Mod Portal for Factorio 1.1 compatibility
+    - Added explicit base >= 1.1 dependency and updated minimum versions for AutoCircuit, FilterInsertersBegone, StackInserterRename, and buffed-inserters
+  Bugfixes:
+    - Fixed f2-adjust-drill-pipe-connections always applying because .value was omitted in data-updates.lua
+    - Added nil guards across data-updates.lua and settings-updates.lua
+    - Removed invalid changelog placeholder and empty draft entries
 ---------------------------------------------------------------------------------------------------
 Version: 0.422.1
 Date: 04. 08. 2024

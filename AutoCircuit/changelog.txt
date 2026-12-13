@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.5
+Date: 13. 12. 2026.
+  Features:
+    - Added custom-input keybind support (ac-toggle-shortcut) linked to the toolbar shortcut
+    - Added setting descriptions and Russian localization
+  Bugfixes:
+    - Fixed long-distance-only setting not checking the neighbor pole's prototype
+    - Fixed accidental global variables (self_proto, other_proto)
+---------------------------------------------------------------------------------------------------
 Version: 0.1.4
 Date: 21. 03. 2024
   Changes:
@@ -25,4 +34,3 @@ Version: 0.1.0
 Date: 08. 11. 2023
   Changes:
     - Initial release
-

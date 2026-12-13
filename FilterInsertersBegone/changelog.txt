@@ -1,4 +1,24 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.11
+Date: 13. 12. 2026.
+  Features:
+    - Added dynamic next-tick replacement of newly placed filter inserters and blueprint ghosts (togglable via fib-auto-replace-filter-inserters setting)
+    - Added Bob's Logistics (SeaBlock) filter inserter support
+    - Replaced hidden filter inserters inside non-hidden mod recipes with amount merging to prevent ingredient softlocks
+    - Pointed hidden filter inserter minable results and next_upgrade targets to their non-filter equivalents
+    - Added automatic empty-inserter blacklisting on on_init for mid-game saves (including existing inserter ghosts), plus English and Russian localizations
+  Changes:
+    - Excluded hidden, internal, and non-player inserters (such as railloader and miniloader internal inserters) from filter slot addition and runtime mode changes
+    - Replaced hardcoded technology unlock removals with a universal technology scan, and preserved non-vanilla fast-inserter technology icons (e.g. Bob's Logistics)
+    - Preserved modded inserters with more than 5 filter slots instead of downgrading them to 5
+    - Scoped fast-replace tracking by surface index with O(1) per-tick cleanup
+    - Restricted /fib and /fib-full commands to admins and skipped configured whitelist inserters in /fib-full
+  Bugfixes:
+    - Protected existing working blacklisted inserters when pasting pre-mod blueprints over them and automatically blacklisted unfiltered non-filter inserter ghosts
+    - Preserved held items, health, last_user, custom pickup/drop vectors, filter mode, ghost tags, and circuit wires during migration and auto-replacement
+    - Checked circuit_mode_of_operation == set_filters instead of any circuit wire so enable/disable wired inserters do not freeze in empty whitelist mode
+    - Fixed Exotic Industries filter inserter detection, nil prototype/tech guards, and accidental global variables
+---------------------------------------------------------------------------------------------------
 Version: 0.1.10
 Date: 05. 07. 2024
   Changes:

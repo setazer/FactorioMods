@@ -1,13 +1,14 @@
 {
 	"name": "b_light_poles-revived",
-	"version": "0.1.2",
+	"version": "1.21.0",
 	"title": "BiusArt light poles revived",
 	"author": "SetazeR",
-	"homepage": "",
-	"description": "Original mod by BiusArt, revived for 1.1.\nAdds light poles with different lighting",
-	"factorio_version": "1.1",
-    "dependencies": [
-		"base >= 1.1",
+	"source": "https://github.com/setazer/FactorioMods",
+	"homepage": "https://github.com/setazer/FactorioMods",
+	"description": "Original mod by BiusArt, revived for Factorio 1.1 / 2.0 / 2.1.\nAdds light poles with different lighting.\n\nAssisted by Google Gemini Neon.",
+	"factorio_version": "2.1",
+	"dependencies": [
+		"base >= 2.1",
 		"! b_light_poles"
 	]
 }

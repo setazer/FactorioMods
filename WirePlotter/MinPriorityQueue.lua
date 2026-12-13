@@ -5,8 +5,6 @@
 local MinPriorityQueue = {}
 MinPriorityQueue.__index = MinPriorityQueue
 
--- Not sure if an extra lookup table is the best way to lookup items for decrease_key, but I think it's ok
-
 ---@return MinPriorityQueue
 function MinPriorityQueue.new()
 	return setmetatable({ heap = {}, lookup = {} }, MinPriorityQueue)
@@ -30,21 +28,10 @@ function MinPriorityQueue:insert(key, value, lookup_id)
 	local heap, lookup = self.heap, self.lookup
 	assert(not lookup[lookup_id], "duplicate lookup_key")
 
-	-- Insert at end
 	local idx = #heap + 1
-	local elem = { k = key, v = value, l = lookup_id }
-	heap[idx] = elem
+	heap[idx] = { k = key, v = value, l = lookup_id }
 	lookup[lookup_id] = idx
-
-	-- Swap with larger parents
-	while idx ~= 1 do
-		local parent_idx = math.floor(idx / 2)
-		local parent = heap[parent_idx]
-		if parent.k <= elem.k then return end
-		heap[parent_idx], heap[idx] = elem, parent
-		lookup[lookup_id], lookup[parent.l] = parent_idx, idx
-		idx = parent_idx
-	end
+	self:_push_up(idx)
 end
 
 ---Pop minimal element
@@ -52,7 +39,6 @@ end
 function MinPriorityQueue:extract()
 	local heap, lookup = self.heap, self.lookup
 
-	-- Take first element
 	local elem = heap[1]
 	assert(elem, "empty")
 	lookup[elem.l] = nil
@@ -61,7 +47,6 @@ function MinPriorityQueue:extract()
 	local push_down = heap[len]
 	heap[len] = nil
 	if len ~= 1 then
-		-- Bring last element to front
 		local idx = 1
 		heap[idx] = push_down
 		lookup[push_down.l] = idx
@@ -87,7 +72,7 @@ function MinPriorityQueue:decrease_key(lookup_id, new_key, assert_value)
 	assert(new_key <= elem.k, "new key is larger than previous key")
 
 	elem.k = new_key
-	self:_push_down(idx)
+	self:_push_up(idx)
 end
 
 ---Insert new element or update existing element
@@ -99,6 +84,22 @@ function MinPriorityQueue:insert_or_decrease_key(key, value, lookup_id)
 		self:decrease_key(lookup_id, key, value)
 	else
 		self:insert(key, value, lookup_id)
+	end
+end
+
+---Swap with smaller parents until heap order is restored
+---@protected
+---@param idx integer
+function MinPriorityQueue:_push_up(idx)
+	local heap, lookup = self.heap, self.lookup
+	local elem = heap[idx]
+	while idx ~= 1 do
+		local parent_idx = math.floor(idx / 2)
+		local parent = heap[parent_idx]
+		if parent.k <= elem.k then return end
+		heap[parent_idx], heap[idx] = elem, parent
+		lookup[elem.l], lookup[parent.l] = parent_idx, idx
+		idx = parent_idx
 	end
 end
 

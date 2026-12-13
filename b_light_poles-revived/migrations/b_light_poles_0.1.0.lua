@@ -1,7 +1,8 @@
-function reapply_research(force, research) 
-	if force.technologies[research] and force.technologies[research].researched then
-		for _,effect in pairs(force.technologies[research].effects) do
-			if effect.type == "unlock-recipe" then
+local function reapply_research(force, research)
+	local tech = force.technologies[research]
+	if tech and tech.researched then
+		for _, effect in pairs(tech.prototype.effects) do
+			if effect.type == "unlock-recipe" and force.recipes[effect.recipe] then
 				force.recipes[effect.recipe].enabled = true
 			end
 		end
@@ -11,7 +12,7 @@ end
 for _, force in pairs(game.forces) do
 	force.reset_technologies()
 	force.reset_recipes()
-	for _,research in pairs({"basic-optics", "optics"}) do
-        reapply_research(force, research)
-    end
+	for _, research in pairs({ "lamp", "optics", "basic-optics" }) do
+		reapply_research(force, research)
+	end
 end

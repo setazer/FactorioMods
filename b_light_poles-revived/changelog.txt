@@ -1,4 +1,45 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.21.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.1 support
+    - Added dynamic lamp-tick setting updates without requiring save reload
+    - Added space platform built, revive, entity clone, and PickerDollies move support
+  Changes:
+    - Updated recipes, hidden lamp prototypes, and technology unlocks (lamp technology) for Factorio 2.0+
+    - Rewrote control script to use storage, entity event filters, on_object_destroyed cleanup, and RGB-only tick iteration
+  Bugfixes:
+    - Fixed RGB poles occasionally picking the same color twice in a row
+    - Fixed hidden lamps being minable/selectable or interfering with collisions/Factoriopedia
+    - Fixed locale typos and max tick description (3200 -> 3600)
+---------------------------------------------------------------------------------------------------
+Version: 1.20.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.0 support
+    - Added dynamic lamp-tick setting updates without requiring save reload
+    - Added space platform built, revive, entity clone, and PickerDollies move support
+  Changes:
+    - Updated recipes, hidden lamp prototypes, and technology unlocks (lamp technology) for Factorio 2.0+
+    - Rewrote control script to use storage, entity event filters, on_object_destroyed cleanup, and RGB-only tick iteration
+  Bugfixes:
+    - Fixed RGB poles occasionally picking the same color twice in a row
+    - Fixed hidden lamps being minable/selectable or interfering with collisions/Factoriopedia
+    - Fixed locale typos and max tick description (3200 -> 3600)
+---------------------------------------------------------------------------------------------------
+Version: 1.11.0
+Date: 13. 12. 2026.
+  Features:
+    - Added dynamic lamp-tick setting updates without requiring save reload
+    - Added revive, entity clone, and PickerDollies move support
+  Changes:
+    - Updated recipe definitions, hidden lamp prototypes, and multi-tech unlocks (lamp / optics / basic-optics)
+    - Rewrote control script to use entity event filters, on_entity_destroyed cleanup, and RGB-only tick iteration
+  Bugfixes:
+    - Fixed RGB poles occasionally picking the same color twice in a row
+    - Fixed hidden lamps being minable/selectable or interfering with collisions
+    - Fixed locale typos and max tick description (3200 -> 3600)
+---------------------------------------------------------------------------------------------------
 Version: 0.1.2
 Date: 13. 11. 2023.
   Changes:

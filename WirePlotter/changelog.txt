@@ -1,4 +1,50 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.21.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.1 support
+    - Added Russian localization and setting descriptions
+    - Added quality-aware wire distance checks and same-force filtering
+  Changes:
+    - Updated selection-tool, shortcut, rendering, storage, and LuaWireConnector APIs for Factorio 2.0+
+    - Updated locale strings to remove obsolete path-clearing hint
+  Bugfixes:
+    - Fixed MinPriorityQueue:decrease_key calling _push_down instead of _push_up (breaking heap invariant during A*)
+    - Fixed a_star parent lookup indexing prev by node object instead of node ID
+    - Fixed highlight rectangle leaking when cancelling selection or switching wire tools, and crash when first pole becomes invalid
+    - Fixed crash on ghosts or 2.0+ prototypes where drawing_box was replaced (now uses selection_box)
+    - Fixed accidental global variable new_connection
+---------------------------------------------------------------------------------------------------
+Version: 1.20.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.0 support
+    - Added Russian localization and setting descriptions
+    - Added quality-aware wire distance checks and same-force filtering
+  Changes:
+    - Updated selection-tool, shortcut, rendering, storage, and LuaWireConnector APIs for Factorio 2.0+
+    - Updated locale strings to remove obsolete path-clearing hint
+  Bugfixes:
+    - Fixed MinPriorityQueue:decrease_key calling _push_down instead of _push_up (breaking heap invariant during A*)
+    - Fixed a_star parent lookup indexing prev by node object instead of node ID
+    - Fixed highlight rectangle leaking when cancelling selection or switching wire tools, and crash when first pole becomes invalid
+    - Fixed crash on ghosts or 2.0+ prototypes where drawing_box was replaced (now uses selection_box)
+    - Fixed accidental global variable new_connection
+---------------------------------------------------------------------------------------------------
+Version: 1.11.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Russian localization and setting descriptions
+    - Added same-force filtering for electric poles
+  Changes:
+    - Updated locale strings to remove obsolete path-clearing hint
+  Bugfixes:
+    - Fixed MinPriorityQueue:decrease_key calling _push_down instead of _push_up (breaking heap invariant during A*)
+    - Fixed a_star parent lookup indexing prev by node object instead of node ID
+    - Fixed highlight rectangle leaking when cancelling selection or switching wire tools, and crash when first pole becomes invalid
+    - Fixed crash on ghosts when drawing highlight rectangle (now uses selection_box)
+    - Fixed accidental global variable new_connection
+---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 23. 03. 2024
   Changes:

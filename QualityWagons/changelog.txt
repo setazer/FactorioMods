@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.1.1
+Date: 13. 12. 2026.
+  Features:
+    - Added support for all modded cargo-wagon and fluid-wagon prototypes
+  Changes:
+    - Made quality mod dependency optional to support third-party quality mods
+    - Added Russian localization
+    - Noted that this feature is native in Factorio 2.1+
+---------------------------------------------------------------------------------------------------
 Version: 1.1.0
 Date: 2025-05-01
   Features:

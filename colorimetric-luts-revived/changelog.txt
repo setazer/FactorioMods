@@ -1,0 +1,28 @@
+---------------------------------------------------------------------------------------------------
+Version: 1.21.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.1 support (guarded removed zoom_to_world_daytime_color_lookup and preserved Factorio 2.1 sunglasses equipment)
+    - Added startup settings to toggle daytime/night and night vision LUT overrides independently
+    - Added support for modded night-vision equipment prototypes
+    - Added English and Russian localizations
+---------------------------------------------------------------------------------------------------
+Version: 1.20.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.0 support
+    - Added startup settings to toggle daytime/night and night vision LUT overrides independently
+    - Added support for modded night-vision equipment prototypes
+    - Added English and Russian localizations
+---------------------------------------------------------------------------------------------------
+Version: 1.11.0
+Date: 13. 12. 2026.
+  Features:
+    - Added startup settings to toggle daytime/night and night vision LUT overrides independently
+    - Added support for modded night-vision equipment prototypes
+    - Added English and Russian localizations
+---------------------------------------------------------------------------------------------------
+Version: 0.1.0
+Date: 08. 11. 2023.
+  Features:
+    - Initial release

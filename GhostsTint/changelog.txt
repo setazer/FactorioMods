@@ -1,4 +1,22 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.21.0
+Date: 13. 12. 2026.
+  Features:
+    - Added Factorio 2.1 support with updated Factorio 2.1 vanilla ghost tint defaults
+    - Added startup setting for ghost shimmer overlay tint
+    - Added setting descriptions, ordering, and Russian localization
+---------------------------------------------------------------------------------------------------
+Version: 1.20.0
+Date: 13. 12. 2026.
+  Features:
+    - Added startup setting for ghost shimmer overlay tint
+    - Added setting descriptions, ordering, and Russian localization
+---------------------------------------------------------------------------------------------------
+Version: 1.1.0
+Date: 2025-04-14
+  Changes:
+    - Synced mod portal details
+---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 2025-04-14
   Features:

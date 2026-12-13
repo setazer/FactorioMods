@@ -1,0 +1,18 @@
+{
+  "name": "WarehousingReordered",
+  "version": "1.21.0",
+  "title": "Warehousing Reordered",
+  "description": "Reorder warehouses, storehouses, and logistic chests into aligned rows for convenience.\n\nAssisted by Google Gemini Neon.",
+  "author": "SetazeR",
+  "contact": "https://github.com/setazer/FactorioMods",
+  "homepage": "https://github.com/setazer/FactorioMods",
+  "factorio_version": "2.1",
+  "dependencies": [
+    "base >= 2.1",
+    "? Warehousing"
+  ],
+  "package": {
+    "ignore": ["screenshots"],
+    "sync_portal_details": true
+  }
+}
