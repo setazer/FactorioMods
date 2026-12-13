@@ -1,2 +1,6 @@
 /.idea/
 blog.ver
+node_modules/
+factorio-test-data-dir*/
+out/
+**/tests/.env

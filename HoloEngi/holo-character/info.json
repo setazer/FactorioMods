@@ -1,0 +1,13 @@
+{
+  "name": "holo_engineer",
+  "version": "1.21.0",
+  "title": "Holo Engineer (Spice and Wolf)",
+  "author": "SetazeR",
+  "description": "Replaces the Factorio engineer with Holo the Wise Wolf (Spice and Wolf), with Space Age and !skins (skins-factored) support.",
+  "factorio_version": "2.1",
+  "dependencies": [
+    "base >= 2.1",
+    "? skins-factored >= 1.2.1",
+    "? space-age"
+  ]
+}
