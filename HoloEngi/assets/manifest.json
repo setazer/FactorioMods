@@ -1,0 +1,617 @@
+{
+  "format": "holo_engi_assets_v1",
+  "coordinate_system": "OpenGL right-handed (+X left, +Y up, +Z forward; 1 unit = 1 MMD unit)",
+  "material_conventions": {
+    "tintable": "material extras.tintable=true or material/mesh name contains '_tint'",
+    "emissive": "material extras.emissive=true, emissiveFactor > 0.05, or name contains '_emissive'"
+  },
+  "props": {
+    "rifle": {
+      "file": "props/rifle.glb",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": 1.0
+    },
+    "pickaxe": {
+      "file": "props/pickaxe.glb",
+      "offset": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rot_deg": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": 1.0
+    }
+  },
+  "jetpack_t4_modular": {
+    "bone": "upper3",
+    "core": "armor/jetpack_core.glb",
+    "wing_L": "armor/jetpack_wing_L.glb",
+    "wing_R": "armor/jetpack_wing_R.glb",
+    "thruster_L": "armor/jetpack_thruster_L.glb",
+    "thruster_R": "armor/jetpack_thruster_R.glb",
+    "wing_hinge_offset": [
+      1.15,
+      0.5,
+      -2.02
+    ]
+  },
+  "tiers": {
+    "1": [],
+    "2": [
+      {
+        "bone": "upper3",
+        "file": "armor/capelet_t2.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "lower",
+        "file": "armor/satchel_t2.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "elbow_L",
+        "file": "armor/bracer_t2_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "elbow_R",
+        "file": "armor/bracer_t2_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      }
+    ],
+    "3": [
+      {
+        "bone": "head",
+        "file": "armor/goggles_t3.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "upper3",
+        "file": "armor/capelet_t3.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "upper3",
+        "file": "armor/reactor_pack_t3.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "arm_L",
+        "file": "armor/pauldron_power_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "arm_R",
+        "file": "armor/pauldron_power_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "elbow_L",
+        "file": "armor/bracer_t3_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "elbow_R",
+        "file": "armor/bracer_t3_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "ankle_LD",
+        "file": "armor/boot_foot_t3_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "ankle_RD",
+        "file": "armor/boot_foot_t3_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "knee_LD",
+        "file": "armor/boot_shaft_t3_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "knee_RD",
+        "file": "armor/boot_shaft_t3_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      }
+    ],
+    "4": [
+      {
+        "bone": "head",
+        "file": "armor/goggles_t4.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "upper3",
+        "file": "armor/capelet_t4.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "upper3",
+        "file": "armor/jetpack_t4_folded.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "arm_L",
+        "file": "armor/pauldron_mech_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "arm_R",
+        "file": "armor/pauldron_mech_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "elbow_L",
+        "file": "armor/bracer_t4_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "elbow_R",
+        "file": "armor/bracer_t4_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "ankle_LD",
+        "file": "armor/boot_foot_t4_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "ankle_RD",
+        "file": "armor/boot_foot_t4_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "knee_LD",
+        "file": "armor/boot_shaft_t4_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "knee_RD",
+        "file": "armor/boot_shaft_t4_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      }
+    ],
+    "4_flying": [
+      {
+        "bone": "head",
+        "file": "armor/goggles_t4.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "upper3",
+        "file": "armor/capelet_t4.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "upper3",
+        "file": "armor/jetpack_t4_flying.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "arm_L",
+        "file": "armor/pauldron_mech_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "arm_R",
+        "file": "armor/pauldron_mech_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "elbow_L",
+        "file": "armor/bracer_t4_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "elbow_R",
+        "file": "armor/bracer_t4_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "ankle_LD",
+        "file": "armor/boot_foot_t4_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "ankle_RD",
+        "file": "armor/boot_foot_t4_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "knee_LD",
+        "file": "armor/boot_shaft_t4_L.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      },
+      {
+        "bone": "knee_RD",
+        "file": "armor/boot_shaft_t4_R.glb",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rot_deg": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "scale": 1.0
+      }
+    ]
+  }
+}

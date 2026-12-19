@@ -56,6 +56,7 @@ class PMXModel:
     materials: List[PMXMaterial]
     bones: List[PMXBone]
     bone_by_name: dict = field(default_factory=dict)
+    morphs: dict = field(default_factory=dict)  # name -> (v_indices int32, v_offsets float32 (N,3))
 
 
 def load_pmx(path: str) -> PMXModel:
@@ -73,6 +74,7 @@ def load_pmx(path: str) -> PMXModel:
         tex_idx_sz = g[3]
         _mat_idx_sz = g[4]
         bone_idx_sz = g[5]
+        morph_idx_sz = g[6] if len(g) > 6 else 1
 
         def read_text() -> str:
             n = struct.unpack("<i", f.read(4))[0]
@@ -240,6 +242,62 @@ def load_pmx(path: str) -> PMXModel:
             if bn_jp and bn_jp not in bone_by_name:
                 bone_by_name[bn_jp] = idx
 
+        # Morphs (vertex + group morphs for facial expressions such as Blink)
+        morphs_dict = {}
+        hdr_m = f.read(4)
+        if len(hdr_m) == 4:
+            mcount_m = struct.unpack("<i", hdr_m)[0]
+            raw_morphs = []
+            for _ in range(mcount_m):
+                mn_jp = read_text()
+                mn_en = read_text()
+                _panel, mtype = struct.unpack("<BB", f.read(2))
+                ocount = struct.unpack("<i", f.read(4))[0]
+                items = []
+                if mtype == 0:
+                    for _ in range(ocount):
+                        items.append((read_idx(morph_idx_sz), struct.unpack("<f", f.read(4))[0]))
+                elif mtype == 1:
+                    for _ in range(ocount):
+                        items.append((read_idx(vidx_sz, signed=False), struct.unpack("<3f", f.read(12))))
+                elif mtype == 2:
+                    for _ in range(ocount):
+                        read_idx(bone_idx_sz); f.read(28)
+                elif mtype in (3, 4, 5, 6, 7):
+                    for _ in range(ocount):
+                        read_idx(vidx_sz, signed=False); f.read(16)
+                elif mtype == 8:
+                    for _ in range(ocount):
+                        read_idx(_mat_idx_sz); f.read(113)
+                raw_morphs.append((mn_jp, mn_en, mtype, items))
+
+            def _resolve_morph(mi: int, seen: set) -> dict:
+                if mi in seen or not (0 <= mi < len(raw_morphs)):
+                    return {}
+                seen.add(mi)
+                _jp, _en, mt, items = raw_morphs[mi]
+                acc = {}
+                if mt == 1:
+                    for vi, dxyz in items:
+                        acc[vi] = acc.get(vi, np.zeros(3, dtype=np.float32)) + np.array(dxyz, dtype=np.float32)
+                elif mt == 0:
+                    for sub_i, rate in items:
+                        sub = _resolve_morph(sub_i, seen)
+                        for vi, vec in sub.items():
+                            acc[vi] = acc.get(vi, np.zeros(3, dtype=np.float32)) + vec * float(rate)
+                return acc
+
+            for mi, (mn_jp, mn_en, mt, _items) in enumerate(raw_morphs):
+                if mt in (0, 1):
+                    vmap = _resolve_morph(mi, set())
+                    if vmap:
+                        v_idx = np.array(sorted(vmap.keys()), dtype=np.int32)
+                        v_off = np.array([vmap[k] for k in v_idx], dtype=np.float32)
+                        if mn_en and mn_en not in morphs_dict:
+                            morphs_dict[mn_en] = (v_idx, v_off)
+                        if mn_jp and mn_jp not in morphs_dict:
+                            morphs_dict[mn_jp] = (v_idx, v_off)
+
     return PMXModel(
         base_dir=base_dir,
         name=name_en or name_jp,
@@ -253,4 +311,5 @@ def load_pmx(path: str) -> PMXModel:
         materials=materials,
         bones=bones,
         bone_by_name=bone_by_name,
+        morphs=morphs_dict,
     )

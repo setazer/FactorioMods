@@ -298,6 +298,7 @@ class HoloAnimator:
 
         # Topological order (parents before children)
         self.order = self._topo_order()
+        self.has_backpack: bool = False
 
     def _topo_order(self) -> List[int]:
         visited = [False] * self.num_bones
@@ -446,9 +447,27 @@ class HoloAnimator:
             sw = amp_m * s_lag + 3.0 * math.sin(ang - idx * 0.95)
             rots[B[bname]] = euler_yxz(rx=seg_rx, ry=-sw * math.sin(pr), rz=sw * math.cos(pr))
 
+    def _head_rel_pitch_deg(self, rots: Dict[int, np.ndarray]) -> float:
+        """Net X pitch (deg) accumulated from upper3 through neck and head."""
+        eye = np.eye(4, dtype=np.float32)
+        M = rots.get(self.B["neck"], eye) @ rots.get(self.B["head"], eye)
+        return math.degrees(math.atan2(-float(M[1, 2]), float(M[2, 2])))
+
     def _set_hair_sway(self, rots: Dict[int, np.ndarray], back_pitch: float, sway: float):
         """Subtle hair flow streaming behind her (+rx swings hanging hair back toward -Z)."""
         B = self.B
+        if self.has_backpack and back_pitch >= 0.0:
+            hrx = self._head_rel_pitch_deg(rots)
+            dyn = max(0.0, back_pitch - 13.0)
+            rx1 = -5.0 - hrx + dyn * 0.15
+            rx2 = -1.0 + dyn * 0.12
+            for bi in B["hair_back"]:
+                rots[bi] = euler_yxz(rx=rx1, rz=sway * 0.65)
+            for bi in B["hair_back2"]:
+                rots[bi] = euler_yxz(rx=rx2, rz=sway * 0.55)
+            for bi in B["hair_side"]:
+                rots[bi] = euler_yxz(rx=back_pitch * 0.4, rz=sway * 0.5)
+            return
         for bi in B["hair_back"]:
             rots[bi] = euler_yxz(rx=back_pitch, rz=sway)
         for bi in B["hair_back2"]:
@@ -517,59 +536,108 @@ class HoloAnimator:
         skin, world = self.compute_skin_matrices(rots, tr)
         return skin, world, None
 
-    def _apply_gun_upper_body(self, rots: Dict[int, np.ndarray], breath: float, recoil_bob: float = 0.0):
-        """Poses both arms so right fist grips the pistol grip and left palm cradles the wooden handguard."""
+    def _solve_2bone_arm_ik(
+        self,
+        p_sh: np.ndarray,
+        p_tgt: np.ndarray,
+        pole_dir: np.ndarray,
+        v_up_rest: np.ndarray,
+        v_fo_rest: np.ndarray,
+        R_parent: np.ndarray,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Analytic 2-bone arm IK returning local 4x4 (M_arm, M_elbow) in GL space."""
+        l1 = float(np.linalg.norm(v_up_rest))
+        l2 = float(np.linalg.norm(v_fo_rest))
+        d_vec = p_tgt - p_sh
+        d = float(np.linalg.norm(d_vec))
+        d_clamped = max(abs(l1 - l2) + 0.15, min(l1 + l2 - 0.08, d))
+        u_dir = d_vec / max(d, 1e-6)
+        p_orth = pole_dir - u_dir * float(np.dot(pole_dir, u_dir))
+        p_orth = p_orth / max(float(np.linalg.norm(p_orth)), 1e-6)
+        cos_a = max(-1.0, min(1.0, (l1 * l1 + d_clamped * d_clamped - l2 * l2) / (2.0 * l1 * d_clamped)))
+        sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+        p_elb = p_sh + (u_dir * cos_a + p_orth * sin_a) * l1
+
+        u1_w = (p_elb - p_sh) / l1
+        u2_w = (p_tgt - p_elb) / max(float(np.linalg.norm(p_tgt - p_elb)), 1e-6)
+        n_plane = np.cross(u1_w, u2_w)
+        if np.linalg.norm(n_plane) < 1e-4:
+            n_plane = np.cross(u1_w, p_orth)
+        n_plane = n_plane / max(float(np.linalg.norm(n_plane)), 1e-6)
+        b1_w = np.cross(n_plane, u1_w)
+
+        u1_r = v_up_rest / l1
+        u2_r = v_fo_rest / l2
+        z_fwd = np.array([0.0, 0.0, 1.0], dtype=np.float32)
+        n_r = np.cross(u1_r, z_fwd)
+        n_r = n_r / max(float(np.linalg.norm(n_r)), 1e-6)
+        b1_r = np.cross(n_r, u1_r)
+
+        F_r = np.column_stack([u1_r, b1_r, n_r])
+        F_w = np.column_stack([u1_w, b1_w, n_plane])
+        R_arm_w = F_w @ F_r.T
+
+        b2_w = np.cross(n_plane, u2_w)
+        b2_r = np.cross(n_r, u2_r)
+        F2_r = np.column_stack([u2_r, b2_r, n_r])
+        F2_w = np.column_stack([u2_w, b2_w, n_plane])
+        R_elb_w = F2_w @ F2_r.T
+
+        M_arm = np.eye(4, dtype=np.float32)
+        M_arm[:3, :3] = R_parent.T @ R_arm_w
+        M_elb = np.eye(4, dtype=np.float32)
+        M_elb[:3, :3] = R_arm_w.T @ R_elb_w
+        return M_arm, M_elb
+
+    def _solve_shouldered_gun(
+        self,
+        rots: Dict[int, np.ndarray],
+        tr: Dict[int, Tuple[float, float, float]],
+        upper_yaw_deg: float = 0.0,
+        recoil_bob: float = 0.0,
+        rifle_scale: float = 0.86,
+    ) -> np.ndarray:
+        """Seats rifle buttplate in front-right shoulder pocket, aims strictly along upper_yaw_deg,
+        and solves exact 2-bone IK for right fist (pistol grip) and left palm (walnut handguard)."""
         B = self.B
-        # Right arm: tucked back-right so right fist grips the pistol grip at waist/lower-chest height
-        rots[B["sh_R"]] = euler_yxz(rx=4.0, ry=8.0, rz=4.0)
-        rots[B["arm_R"]] = euler_yxz(rx=10.0 + recoil_bob, ry=14.0, rz=40.0)
-        rots[B["elbow_R"]] = euler_yxz(rx=-98.0, ry=20.0, rz=0.0)
-        rots[B["wrist_R"]] = euler_yxz(rx=8.0, ry=4.0, rz=-12.0)
+        rots[B["sh_R"]] = euler_yxz(rx=2.0, ry=4.0, rz=4.0)
+        rots[B["sh_L"]] = euler_yxz(rx=4.0, ry=-20.0, rz=-4.0)
+        _, w_pre = self.compute_skin_matrices(rots, tr)
+        p_armR = w_pre[B["arm_R"], :3, 3]
+        p_armL = w_pre[B["arm_L"], :3, 3]
+
+        R_aim = rot_y(upper_yaw_deg)[:3, :3]
+        p_butt = p_armR + R_aim @ np.array([0.24, -0.82 + 0.04 * recoil_bob, 0.90], dtype=np.float32)
+        rifle_m = np.eye(4, dtype=np.float32)
+        rifle_m[:3, :3] = R_aim * rifle_scale
+        butt_loc = np.array([0.0, -0.36, -2.92], dtype=np.float32) * rifle_scale
+        rifle_m[:3, 3] = p_butt - (R_aim @ butt_loc)
+
+        p_grip = (rifle_m @ np.array([0.0, -0.72, -0.25, 1.0], dtype=np.float32))[:3]
+        p_hg = (rifle_m @ np.array([0.0, -0.24, 2.35, 1.0], dtype=np.float32))[:3]
+        p_wr_R = p_grip + R_aim @ np.array([-0.18, -0.14, -0.36], dtype=np.float32)
+        p_wr_L = p_hg + R_aim @ np.array([0.24, -0.22, -0.36], dtype=np.float32)
+
+        v_up_R = self.rest_pos[B["elbow_R"]] - self.rest_pos[B["arm_R"]]
+        v_fo_R = self.rest_pos[B["wrist_R"]] - self.rest_pos[B["elbow_R"]]
+        v_up_L = self.rest_pos[B["elbow_L"]] - self.rest_pos[B["arm_L"]]
+        v_fo_L = self.rest_pos[B["wrist_L"]] - self.rest_pos[B["elbow_L"]]
+
+        pole_R = R_aim @ np.array([-0.55, -0.82, -0.15], dtype=np.float32)
+        pole_L = R_aim @ np.array([0.30, -0.94, -0.10], dtype=np.float32)
+
+        M_aR, M_eR = self._solve_2bone_arm_ik(p_armR, p_wr_R, pole_R, v_up_R, v_fo_R, w_pre[B["sh_R"], :3, :3])
+        M_aL, M_eL = self._solve_2bone_arm_ik(p_armL, p_wr_L, pole_L, v_up_L, v_fo_L, w_pre[B["sh_L"], :3, :3])
+
+        rots[B["arm_R"]] = M_aR
+        rots[B["elbow_R"]] = M_eR
+        rots[B["wrist_R"]] = euler_yxz(rx=6.0, ry=4.0, rz=-10.0)
+        rots[B["arm_L"]] = M_aL
+        rots[B["elbow_L"]] = M_eL
+        rots[B["wrist_L"]] = euler_yxz(rx=-16.0, ry=16.0, rz=26.0)
         self._curl_fingers(rots, "R", 0.92)
-
-        # Left arm: reaches forward & across so left palm sits directly beneath the wooden handguard!
-        rots[B["sh_L"]] = euler_yxz(rx=8.0, ry=-20.0, rz=-4.0)
-        rots[B["arm_L"]] = euler_yxz(rx=-52.0 + recoil_bob, ry=-34.0, rz=-32.0)
-        rots[B["elbow_L"]] = euler_yxz(rx=-26.0, ry=-6.0, rz=0.0)
-        rots[B["wrist_L"]] = euler_yxz(rx=10.0, ry=16.0, rz=24.0)
-        self._curl_fingers(rots, "L", 0.65)
-
-    def _compute_rifle_matrix(self, world: np.ndarray, upper_yaw_deg: float = 0.0) -> np.ndarray:
-        """Locks rifle pistol grip into right fist and aligns barrel horizontally straight through left palm."""
-        B = self.B
-        palm_r = (world[B["wrist_R"]] @ np.array([-0.40, -0.48, 0.24, 1.0], dtype=np.float32))[:3]
-        palm_l = (world[B["wrist_L"]] @ np.array([ 0.40, -0.48, 0.24, 1.0], dtype=np.float32))[:3]
-
-        # Horizontal vector from right grip to left handguard palm (keeps rifle aiming dead-level!)
-        hvec = palm_l - palm_r
-        hvec_xz = np.array([hvec[0], 0.0, hvec[2]], dtype=np.float32)
-        hlen = float(np.linalg.norm(hvec_xz))
-        yaw_m = rot_y(upper_yaw_deg)
-        target_fwd = yaw_m[:3, 2]
-        if hlen > 0.8:
-            # Blend 80% exact hand-to-hand XZ with 20% target yaw so rifle literally rests in BOTH hands!
-            fwd = (hvec_xz / hlen) * 0.80 + target_fwd * 0.20
-            # Tiny natural elevation matching hand height difference
-            pitch_y = np.clip((hvec[1] - 0.55) / max(hlen, 1.5), -0.10, 0.10)
-            fwd = np.array([fwd[0], pitch_y, fwd[2]], dtype=np.float32)
-            fwd = fwd / max(float(np.linalg.norm(fwd)), 1e-5)
-        else:
-            fwd = target_fwd
-
-        up_ref = np.array([0.0, 1.0, 0.0], dtype=np.float32)
-        right = np.cross(up_ref, fwd)
-        right = right / max(float(np.linalg.norm(right)), 1e-5)
-        up = np.cross(fwd, right)
-
-        R = np.eye(4, dtype=np.float32)
-        R[:3, 0] = right
-        R[:3, 1] = up
-        R[:3, 2] = fwd
-
-        # Place rifle so pistol grip (0, -0.68, -0.22) sits dead-center inside right fist (palm_r)
-        grip_local = np.array([0.0, -0.68, -0.22], dtype=np.float32)
-        R[:3, 3] = palm_r - (R[:3, :3] @ grip_local)
-        return R
+        self._curl_fingers(rots, "L", 0.72)
+        return rifle_m
 
     def pose_idle_gun(self, t: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         B = self.B
@@ -579,11 +647,14 @@ class HoloAnimator:
         tr: Dict[int, Tuple[float, float, float]] = {}
 
         # Static center & lower body so braced combat boots stay 100% locked to the ground!
+        upper_yaw = -26.0
         tr[B["center"]] = (0.0, -0.45, 0.0)
-        rots[B["lower"]] = euler_yxz(rx=4.0, ry=-14.0)
-        rots[B["upper1"]] = euler_yxz(rx=6.0 + 1.2 * breath, ry=8.0)
-        rots[B["upper2"]] = euler_yxz(rx=4.0 + 1.0 * breath, ry=6.0)
-        rots[B["head"]] = euler_yxz(rx=-6.0 - 1.2 * breath, ry=0.0)
+        rots[B["lower"]] = euler_yxz(rx=4.0, ry=-16.0)
+        rots[B["upper1"]] = euler_yxz(rx=5.0 + 1.0 * breath, ry=upper_yaw * 0.45)
+        rots[B["upper2"]] = euler_yxz(rx=3.0 + 0.8 * breath, ry=upper_yaw * 0.35)
+        rots[B["upper3"]] = euler_yxz(rx=1.0, ry=upper_yaw * 0.20)
+        rots[B["neck"]] = euler_yxz(rx=-1.0, ry=-upper_yaw * 0.35, rz=3.0)
+        rots[B["head"]] = euler_yxz(rx=-3.0 - 1.0 * breath, ry=-upper_yaw * 0.65, rz=5.0)
 
         # Braced legs
         rots[B["leg_LD"]] = euler_yxz(rx=-14.0, ry=8.0, rz=4.0)
@@ -594,35 +665,45 @@ class HoloAnimator:
         rots[B["knee_RD"]] = rot_x(18.0)
         rots[B["ankle_RD"]] = rot_x(-16.0)
 
-        self._apply_gun_upper_body(rots, breath)
+        rifle_m = self._solve_shouldered_gun(rots, tr, upper_yaw_deg=0.0, recoil_bob=breath)
         self._set_ears(rots, tilt_back=4.0)
         self._set_tail(rots, lift=15.0 + 2.0 * breath, wag=0.0, phase=ang, amp=12.5, lag=0.95, wave_lift=2.5)
         self._set_hair_sway(rots, back_pitch=14.0, sway=1.0 * math.sin(ang))
 
         skin, world = self.compute_skin_matrices(rots, tr)
-        rifle_m = self._compute_rifle_matrix(world, upper_yaw_deg=0.0)
         return skin, world, rifle_m
 
-    def _apply_run_legs(self, rots: Dict[int, np.ndarray], tr: Dict[int, Tuple[float, float, float]], t: float):
-        """Graceful MMD-style anime running stride with narrow foot tracking & crisp light bounce."""
+    def _apply_run_legs(
+        self,
+        rots: Dict[int, np.ndarray],
+        tr: Dict[int, Tuple[float, float, float]],
+        t: float,
+        lower_rx_base: float = 3.0,
+    ):
+        """Graceful MMD-style anime running stride in the true sagittal plane with straight foot tracking."""
         B = self.B
         # Pelvis vertical bounce (2 cycles per stride): low on Absorb (t=0.125), high on Flight (t=0.375)
         bounce_keys = [-0.25, -0.85, -0.35, 0.30]
         bounce = _cyclic_catmull_rom(bounce_keys, 2.0 * t)
-        sway_x = 0.16 * math.sin(2.0 * math.pi * t + 0.3)
+        sway_x = 0.08 * math.sin(2.0 * math.pi * t + 0.3)
         tr[B["center"]] = (sway_x, bounce, 0.0)
 
         hip_l, knee_l, ankle_l = _eval_leg_cycle(t)
         hip_r, knee_r, ankle_r = _eval_leg_cycle((t + 0.5) % 1.0)
 
-        # Narrow, feminine anime foot tracking (slight inward adduction rz)
-        rots[B["leg_LD"]] = euler_yxz(rx=hip_l, ry=0.0, rz=-1.5)
-        rots[B["knee_LD"]] = rot_x(knee_l)
-        rots[B["ankle_LD"]] = rot_x(ankle_l)
+        # Cancel lower's yaw/roll/pitch so thighs swing cleanly along +Z/-Z without crossing behind or flaring wide,
+        # and compensate PMX rest A-stance splay so knees and ankles track straight ahead.
+        lower_rot = rots.get(B["lower"], np.eye(4, dtype=np.float32))
+        lower_inv = np.eye(4, dtype=np.float32)
+        lower_inv[:3, :3] = lower_rot[:3, :3].T
 
-        rots[B["leg_RD"]] = euler_yxz(rx=hip_r, ry=0.0, rz=1.5)
-        rots[B["knee_RD"]] = rot_x(knee_r)
-        rots[B["ankle_RD"]] = rot_x(ankle_r)
+        rots[B["leg_LD"]] = lower_inv @ euler_yxz(rx=hip_l + lower_rx_base, ry=0.0, rz=-2.2)
+        rots[B["knee_LD"]] = euler_yxz(rx=knee_l, ry=0.0, rz=-3.4)
+        rots[B["ankle_LD"]] = euler_yxz(rx=ankle_l, ry=0.0, rz=2.8)
+
+        rots[B["leg_RD"]] = lower_inv @ euler_yxz(rx=hip_r + lower_rx_base, ry=0.0, rz=2.2)
+        rots[B["knee_RD"]] = euler_yxz(rx=knee_r, ry=0.0, rz=3.4)
+        rots[B["ankle_RD"]] = euler_yxz(rx=ankle_r, ry=0.0, rz=-2.8)
 
     def pose_running(self, t: float) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
         B = self.B
@@ -632,10 +713,9 @@ class HoloAnimator:
         rots: Dict[int, np.ndarray] = {}
         tr: Dict[int, Tuple[float, float, float]] = {}
 
-        self._apply_run_legs(rots, tr, t)
-
         # Upright, light anime running posture (~7 deg gentle lean, smooth counter-twist)
         rots[B["lower"]] = euler_yxz(rx=3.0 + 1.5 * bounce2, ry=-7.5 * c, rz=3.0 * c)
+        self._apply_run_legs(rots, tr, t, lower_rx_base=3.0)
         rots[B["upper1"]] = euler_yxz(rx=3.5 + 1.2 * bounce2, ry=6.0 * c, rz=-2.0 * c)
         rots[B["upper2"]] = euler_yxz(rx=2.5, ry=4.0 * c, rz=-1.5 * c)
         rots[B["upper3"]] = euler_yxz(rx=1.5, ry=2.0 * c)
@@ -687,17 +767,18 @@ class HoloAnimator:
         rots: Dict[int, np.ndarray] = {}
         tr: Dict[int, Tuple[float, float, float]] = {}
 
-        self._apply_run_legs(rots, tr, t)
-
         tw = ((twist_deg + 180.0) % 360.0) - 180.0
+        blade = -26.0
+        tw_b = tw + blade
         rots[B["lower"]] = euler_yxz(rx=5.0 + 1.5 * bounce2, ry=-8.0 * c, rz=3.0 * c)
-        rots[B["upper1"]] = euler_yxz(rx=5.0 + 1.2 * bounce2, ry=tw * 0.42 + 5.0 * c, rz=-2.0 * c)
-        rots[B["upper2"]] = euler_yxz(rx=3.0, ry=tw * 0.35 + 2.5 * c)
-        rots[B["upper3"]] = euler_yxz(rx=1.5, ry=tw * 0.23)
-        rots[B["neck"]] = euler_yxz(rx=-4.0, ry=-2.0 * c)
-        rots[B["head"]] = euler_yxz(rx=-7.0 - 2.0 * bounce2, ry=-3.0 * c)
+        self._apply_run_legs(rots, tr, t, lower_rx_base=5.0)
+        rots[B["upper1"]] = euler_yxz(rx=5.0 + 1.2 * bounce2, ry=tw_b * 0.42 + 3.0 * c, rz=-2.0 * c)
+        rots[B["upper2"]] = euler_yxz(rx=3.0, ry=tw_b * 0.35 + 1.5 * c)
+        rots[B["upper3"]] = euler_yxz(rx=1.5, ry=tw_b * 0.23)
+        rots[B["neck"]] = euler_yxz(rx=-2.0, ry=-blade * 0.35 - 1.5 * c, rz=2.5)
+        rots[B["head"]] = euler_yxz(rx=-5.0 - 1.5 * bounce2, ry=-blade * 0.65 - 3.0 * c, rz=4.0)
 
-        self._apply_gun_upper_body(rots, breath=bounce2, recoil_bob=3.5 * math.sin(2.0 * ang - 0.9))
+        rifle_m = self._solve_shouldered_gun(rots, tr, upper_yaw_deg=tw, recoil_bob=0.8 * math.sin(2.0 * ang - 0.9))
         self._set_ears(rots, twitch_l=3.0 * bounce2, twitch_r=3.0 * bounce2, tilt_back=10.0 + 3.5 * bounce2)
         self._set_tail(
             rots,
@@ -713,56 +794,103 @@ class HoloAnimator:
         self._set_hair_sway(rots, back_pitch=18.0 + 6.0 * math.sin(2.0 * ang - 1.1), sway=4.0 * c)
 
         skin, world = self.compute_skin_matrices(rots, tr)
-        rifle_m = self._compute_rifle_matrix(world, upper_yaw_deg=tw)
         return skin, world, rifle_m
+
+    @staticmethod
+    def _build_bone_frame(seg_vec: np.ndarray, plane_x: np.ndarray) -> np.ndarray:
+        """Build a right-handed 3x3 basis [X, Y, Z] where -Y follows seg_vec and X aligns with plane_x."""
+        y_axis = -np.asarray(seg_vec, dtype=np.float64)
+        y_axis /= max(float(np.linalg.norm(y_axis)), 1e-8)
+        x_axis = np.asarray(plane_x, dtype=np.float64)
+        x_axis = x_axis - float(np.dot(x_axis, y_axis)) * y_axis
+        x_norm = float(np.linalg.norm(x_axis))
+        if x_norm < 1e-6:
+            fallback = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+            x_axis = fallback - float(np.dot(fallback, y_axis)) * y_axis
+            x_norm = max(float(np.linalg.norm(x_axis)), 1e-8)
+        x_axis /= x_norm
+        z_axis = np.cross(x_axis, y_axis)
+        z_axis /= max(float(np.linalg.norm(z_axis)), 1e-8)
+        return np.column_stack((x_axis, y_axis, z_axis))
 
     def _solve_2bone_leg_ik(
         self,
         hip_world: np.ndarray,
         target_ankle: np.ndarray,
-        upper_len: float,
-        lower_len: float,
-        lower_inv_rot: np.ndarray,
+        u_rest: np.ndarray,
+        l_rest: np.ndarray,
+        lower_world_rot: np.ndarray,
+        foot_yaw_world: float = 0.0,
         foot_pitch_world: float = 0.0,
+        foot_roll_world: float = 0.0,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Analytic 2-bone leg IK in lower-body local frame (knee bends naturally forward +Z).
-        Returns (hip_rot_mat, knee_rot_mat, ankle_rot_mat) so the ankle locks to target_ankle!
+        """Exact world-space 2-bone leg IK using actual PMX rest leg vectors.
+        Returns local (hip_rot_mat, knee_rot_mat, ankle_rot_mat) 4x4 matrices so the ankle
+        locks to target_ankle and the foot maintains exact world-space orientation
+        (independent of lower-body pitch/yaw/roll and shin swing).
         """
-        # Vector from hip to target ankle in lower-body local space
-        d_world = target_ankle - hip_world
-        d_local = lower_inv_rot @ d_world
-        dist = float(np.linalg.norm(d_local))
-        max_d = upper_len + lower_len - 0.08
+        hip_w = np.asarray(hip_world, dtype=np.float64)
+        tgt_w = np.asarray(target_ankle, dtype=np.float64)
+        u0 = np.asarray(u_rest, dtype=np.float64)
+        l0 = np.asarray(l_rest, dtype=np.float64)
+        R_lower_w = np.asarray(lower_world_rot, dtype=np.float64)
+
+        upper_len = float(np.linalg.norm(u0))
+        lower_len = float(np.linalg.norm(l0))
+
+        d_vec = tgt_w - hip_w
+        raw_dist = float(np.linalg.norm(d_vec))
+        d_hat = d_vec / max(raw_dist, 1e-8)
+        max_d = upper_len + lower_len - 0.06
         min_d = abs(upper_len - lower_len) + 0.10
-        dist = max(min_d, min(max_d, dist))
+        dist = max(min_d, min(max_d, raw_dist))
 
-        # Law of cosines for knee bend angle (0 = straight, positive = bent backward shin / forward knee)
-        cos_k = (upper_len * upper_len + lower_len * lower_len - dist * dist) / (2.0 * upper_len * lower_len)
-        cos_k = max(-1.0, min(1.0, cos_k))
-        knee_deg = 180.0 - math.degrees(math.acos(cos_k))
+        # Knee pole direction in world XZ aligned with the foot's forward yaw
+        yaw_rad = math.radians(foot_yaw_world)
+        pole_w = np.array([math.sin(yaw_rad), 0.0, math.cos(yaw_rad)], dtype=np.float64)
+        bend_dir = pole_w - float(np.dot(pole_w, d_hat)) * d_hat
+        b_norm = float(np.linalg.norm(bend_dir))
+        if b_norm < 1e-6:
+            bend_dir = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+            bend_dir = bend_dir - float(np.dot(bend_dir, d_hat)) * d_hat
+            b_norm = max(float(np.linalg.norm(bend_dir)), 1e-8)
+        bend_dir /= b_norm
 
-        # Angle between hip->target line and upper thigh (forward knee lift)
+        # Solve knee world position in the sagittal plane span(d_hat, bend_dir)
         cos_a = (upper_len * upper_len + dist * dist - lower_len * lower_len) / (2.0 * upper_len * dist)
         cos_a = max(-1.0, min(1.0, cos_a))
-        alpha_deg = math.degrees(math.acos(cos_a))
+        sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
 
-        # Aim direction of hip->target relative to straight-down (0, -1, 0):
-        # Forward (+Z) corresponds to negative rx; lateral (+X) corresponds to positive rz
-        dy = -d_local[1]
-        dz = d_local[2]
-        dx = d_local[0]
-        base_pitch = -math.degrees(math.atan2(dz, max(dy, 1e-4)))
-        base_roll = math.degrees(math.atan2(dx, max(math.sqrt(dy * dy + dz * dz), 1e-4)))
+        u1 = upper_len * (cos_a * d_hat + sin_a * bend_dir)
+        l1 = d_hat * dist - u1
 
-        hip_rx = base_pitch - alpha_deg
-        hip_rz = base_roll
-        # Counter-rotate ankle so foot stays flat on ground (or lifted onto toes by foot_pitch_world)
-        ankle_rx = -(hip_rx + knee_deg) + foot_pitch_world
-        return euler_yxz(rx=hip_rx, rz=hip_rz), rot_x(knee_deg), euler_yxz(rx=ankle_rx, rz=-hip_rz * 0.6)
+        # Orthonormal rest & target frames sharing plane_x for pure sagittal knee hinge (zero knee twist)
+        plane_x_rest = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        plane_x_tgt = np.cross(-d_hat, bend_dir)
+        plane_x_tgt /= max(float(np.linalg.norm(plane_x_tgt)), 1e-8)
+
+        F0_up = self._build_bone_frame(u0, plane_x_rest)
+        F1_up = self._build_bone_frame(u1, plane_x_tgt)
+        F0_lo = self._build_bone_frame(l0, plane_x_rest)
+        F1_lo = self._build_bone_frame(l1, plane_x_tgt)
+
+        R_hip_w = F1_up @ F0_up.T
+        R_knee_w = F1_lo @ F0_lo.T
+        R_foot_w = euler_yxz(rx=foot_pitch_world, ry=foot_yaw_world, rz=foot_roll_world)[:3, :3].astype(np.float64)
+
+        R_hip_loc = R_lower_w.T @ R_hip_w
+        R_knee_loc = R_hip_w.T @ R_knee_w
+        R_ankle_loc = R_knee_w.T @ R_foot_w
+
+        m_hip = np.eye(4, dtype=np.float32); m_hip[:3, :3] = R_hip_loc.astype(np.float32)
+        m_knee = np.eye(4, dtype=np.float32); m_knee[:3, :3] = R_knee_loc.astype(np.float32)
+        m_ankle = np.eye(4, dtype=np.float32); m_ankle[:3, :3] = R_ankle_loc.astype(np.float32)
+        return m_hip, m_knee, m_ankle
 
     def pose_mining(self, t: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Expressive one-handed overhead-to-ground pickaxe chop with dynamic pelvis lunge,
-        2-bone IK foot-locking (zero sliding), zero-twist vertical blade alignment, and fluid S-wave tail.
+        exact world-space 2-bone IK foot-locking (zero sliding, flat planted feet),
+        zero-twist vertical blade alignment, and fluid S-wave tail.
         """
         B = self.B
         swing = self._eval_mining_swing(t)
@@ -779,23 +907,42 @@ class HoloAnimator:
         lower_rot = euler_yxz(rx=5.0 + 11.0 * swing, ry=-10.0 + 10.0 * swing, rz=-2.0 * swing)
         rots[B["lower"]] = lower_rot
 
-        # First compute pelvis/hip world positions to solve exact 2-bone IK for both legs
+        # First compute pelvis/hip world positions to solve exact world-space 2-bone IK for both legs
         _, world_pre = self.compute_skin_matrices(rots, tr)
         hip_l_w = world_pre[B["leg_LD"], :3, 3]
         hip_r_w = world_pre[B["leg_RD"], :3, 3]
-        lower_inv_rot = world_pre[B["lower"], :3, :3].T
+        lower_world_rot = world_pre[B["lower"], :3, :3]
 
-        up_l = float(np.linalg.norm(self.rest_pos[B["knee_LD"]] - self.rest_pos[B["leg_LD"]]))
-        lo_l = float(np.linalg.norm(self.rest_pos[B["ankle_LD"]] - self.rest_pos[B["knee_LD"]]))
-        up_r = float(np.linalg.norm(self.rest_pos[B["knee_RD"]] - self.rest_pos[B["leg_RD"]]))
-        lo_r = float(np.linalg.norm(self.rest_pos[B["ankle_RD"]] - self.rest_pos[B["knee_RD"]]))
+        u_rest_l = self.rest_pos[B["knee_LD"]] - self.rest_pos[B["leg_LD"]]
+        l_rest_l = self.rest_pos[B["ankle_LD"]] - self.rest_pos[B["knee_LD"]]
+        u_rest_r = self.rest_pos[B["knee_RD"]] - self.rest_pos[B["leg_RD"]]
+        l_rest_r = self.rest_pos[B["ankle_RD"]] - self.rest_pos[B["knee_RD"]]
 
-        heel_lift = 0.48 * max(0.0, swing)
-        foot_l_target = np.array([ 1.55, 0.91,  2.30], dtype=np.float32)
-        foot_r_target = np.array([-1.55, 0.91 + heel_lift, -2.10 + 0.25 * max(0.0, swing)], dtype=np.float32)
+        ankle_l_y = float(self.rest_pos[B["ankle_LD"]][1])
+        ankle_r_y = float(self.rest_pos[B["ankle_RD"]][1])
+        foot_l_yaw = 10.0
+        foot_r_yaw = -14.0
+        foot_l_target = np.array([1.55, ankle_l_y, 2.05], dtype=np.float32)
 
-        h_l, k_l, a_l = self._solve_2bone_leg_ik(hip_l_w, foot_l_target, up_l, lo_l, lower_inv_rot, foot_pitch_world=0.0)
-        h_r, k_r, a_r = self._solve_2bone_leg_ik(hip_r_w, foot_r_target, up_r, lo_r, lower_inv_rot, foot_pitch_world=22.0 * max(0.0, swing))
+        # Rear (right) foot rolls naturally onto the ball of the foot during forward lunge,
+        # pivoting strictly around the ground-contact ball point so the toe never slides or sinks.
+        rear_pitch = 18.0 * _smoothstep(-0.15, 1.0, swing)
+        toe_off_r = (self.rest_pos[B["toe_R"]] - self.rest_pos[B["ankle_RD"]]).astype(np.float64)
+        sole_ball_off_r = np.array([toe_off_r[0], -ankle_r_y, toe_off_r[2]], dtype=np.float64)
+        foot_r_flat = np.array([-1.55, ankle_r_y, -2.05], dtype=np.float64)
+        R_r_flat = rot_y(foot_r_yaw)[:3, :3].astype(np.float64)
+        R_r_tilt = euler_yxz(rx=rear_pitch, ry=foot_r_yaw, rz=0.0)[:3, :3].astype(np.float64)
+        sole_ball_w = foot_r_flat + R_r_flat @ sole_ball_off_r
+        foot_r_target = (sole_ball_w - R_r_tilt @ sole_ball_off_r).astype(np.float32)
+
+        h_l, k_l, a_l = self._solve_2bone_leg_ik(
+            hip_l_w, foot_l_target, u_rest_l, l_rest_l, lower_world_rot,
+            foot_yaw_world=foot_l_yaw, foot_pitch_world=0.0,
+        )
+        h_r, k_r, a_r = self._solve_2bone_leg_ik(
+            hip_r_w, foot_r_target, u_rest_r, l_rest_r, lower_world_rot,
+            foot_yaw_world=foot_r_yaw, foot_pitch_world=rear_pitch,
+        )
 
         rots[B["leg_LD"]] = h_l
         rots[B["knee_LD"]] = k_l
@@ -803,6 +950,8 @@ class HoloAnimator:
         rots[B["leg_RD"]] = h_r
         rots[B["knee_RD"]] = k_r
         rots[B["ankle_RD"]] = a_r
+        if rear_pitch > 0.0:
+            rots[B["toe_R"]] = rot_x(-rear_pitch * 0.70)
 
         # Athletic torso coil: slight arch back on windup, crisp forward bow into ground impact
         rots[B["upper1"]] = euler_yxz(rx=5.0 + 12.0 * swing, ry=-4.0 + 8.0 * swing, rz=-2.5 * swing)
@@ -862,23 +1011,30 @@ class HoloAnimator:
 
         tr[B["center"]] = (0.0, height_offset + 0.45 * hover, 0.0)
         tw = ((twist_deg + 180.0) % 360.0) - 180.0
+        blade = -26.0 if with_gun else 0.0
+        tw_b = tw + blade
         rots[B["lower"]] = euler_yxz(rx=14.0, ry=0.0)
-        rots[B["upper1"]] = euler_yxz(rx=6.0, ry=tw * 0.45)
-        rots[B["upper2"]] = euler_yxz(rx=2.0, ry=tw * 0.35)
-        rots[B["upper3"]] = euler_yxz(rx=0.0, ry=tw * 0.20)
-        rots[B["head"]] = euler_yxz(rx=-16.0 - 2.0 * hover, ry=0.0)
-
-        # Legs gently bent/dangling in mid-air
-        rots[B["leg_LD"]] = euler_yxz(rx=-14.0 + 4.0 * hover, rz=4.0)
-        rots[B["knee_LD"]] = rot_x(34.0 + 6.0 * hover)
-        rots[B["ankle_LD"]] = rot_x(22.0)
-
-        rots[B["leg_RD"]] = euler_yxz(rx=10.0 - 4.0 * hover, rz=-4.0)
-        rots[B["knee_RD"]] = rot_x(20.0 - 5.0 * hover)
-        rots[B["ankle_RD"]] = rot_x(26.0)
-
+        rots[B["upper1"]] = euler_yxz(rx=6.0, ry=tw_b * 0.45)
+        rots[B["upper2"]] = euler_yxz(rx=2.0, ry=tw_b * 0.35)
+        rots[B["upper3"]] = euler_yxz(rx=0.0, ry=tw_b * 0.20)
         if with_gun:
-            self._apply_gun_upper_body(rots, breath=hover)
+            rots[B["neck"]] = euler_yxz(rx=-4.0, ry=-blade * 0.35, rz=2.5)
+            rots[B["head"]] = euler_yxz(rx=-10.0 - 2.0 * hover, ry=-blade * 0.65, rz=4.0)
+        else:
+            rots[B["head"]] = euler_yxz(rx=-16.0 - 2.0 * hover, ry=0.0)
+
+        # Legs gently bent/dangling in mid-air (compensating PMX rest A-stance so legs hang straight & graceful)
+        rots[B["leg_LD"]] = euler_yxz(rx=-14.0 + 4.0 * hover, rz=-2.0)
+        rots[B["knee_LD"]] = euler_yxz(rx=34.0 + 6.0 * hover, rz=-3.4)
+        rots[B["ankle_LD"]] = euler_yxz(rx=22.0, rz=2.8)
+
+        rots[B["leg_RD"]] = euler_yxz(rx=10.0 - 4.0 * hover, rz=2.0)
+        rots[B["knee_RD"]] = euler_yxz(rx=20.0 - 5.0 * hover, rz=3.4)
+        rots[B["ankle_RD"]] = euler_yxz(rx=26.0, rz=-2.8)
+
+        rifle_m: Optional[np.ndarray] = None
+        if with_gun:
+            rifle_m = self._solve_shouldered_gun(rots, tr, upper_yaw_deg=tw, recoil_bob=hover)
         else:
             rots[B["arm_L"]] = euler_yxz(rx=12.0, ry=-8.0, rz=-20.0 + 4.0 * hover)
             rots[B["elbow_L"]] = euler_yxz(rx=-10.0, ry=-16.0)
@@ -902,7 +1058,6 @@ class HoloAnimator:
         self._set_hair_sway(rots, back_pitch=18.0 + 5.0 * hover, sway=3.0 * math.cos(ang))
 
         skin, world = self.compute_skin_matrices(rots, tr)
-        rifle_m = self._compute_rifle_matrix(world, upper_yaw_deg=tw) if with_gun else None
         return skin, world, rifle_m
 
     def _capture_pose_dicts(self, fn):
@@ -979,41 +1134,87 @@ class HoloAnimator:
         return skin, world, None
 
     def pose_dead(self, variation: int = 0) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray]]:
-        """2 corpse variations lying gently on the ground (curled wolf tail beside her)."""
+        """2 corpse variations: (0) peaceful NW-lying pose, (1) Family Guy meme death pose."""
         B = self.B
         rots: Dict[int, np.ndarray] = {}
         tr: Dict[int, Tuple[float, float, float]] = {}
 
         if variation == 0:
-            # Lying on back, head toward upper-right, legs toward lower-left
+            # Original peaceful NW-facing lying-on-back pose (closed eyes Blink=1.0):
+            # - Right elbow low near floor, right palm resting flat (palm-down) on stomach/belly
+            # - Left arm resting flat on floor with palm facing UP
             tr[B["center"]] = (0.0, -8.3, 0.0)
             rots[B["center"]] = euler_yxz(rx=-88.0, ry=42.0, rz=12.0)
             rots[B["head"]] = euler_yxz(rx=10.0, ry=-20.0, rz=12.0)
-            rots[B["arm_L"]] = euler_yxz(rx=12.0, ry=-12.0, rz=-14.0)
-            rots[B["elbow_L"]] = euler_yxz(rx=-12.0, ry=-22.0)
-            rots[B["arm_R"]] = euler_yxz(rx=-8.0, ry=20.0, rz=24.0)
-            rots[B["elbow_R"]] = euler_yxz(rx=-16.0, ry=35.0)
+
+            # LEFT arm: relaxed flat on floor (y ≈ 0.84..1.06), palm facing straight UP (nL ≈ [-0.06, +0.97, +0.22])
+            rots[B["arm_L"]] = euler_yxz(rx=-24.0, ry=60.0, rz=-29.0)
+            rots[B["elbow_L"]] = euler_yxz(rx=0.0, ry=15.0, rz=0.0)
+            rots[B["wrist_L"]] = euler_yxz(rx=0.0, ry=0.0, rz=0.0)
+            self._curl_fingers(rots, "L", 0.16)
+
+            # RIGHT arm: elbow resting low near floor (y ≈ 0.82), right hand resting palm-DOWN on belly
+            # (wrist_R y ≈ 2.74, fingertips y ≈ 2.84 over belly surf y ≈ 2.60, nR ≈ [+0.29, -0.95, +0.12])
+            rots[B["arm_R"]] = euler_yxz(rx=4.0, ry=0.0, rz=18.0)
+            rots[B["elbow_R"]] = euler_yxz(rx=-40.0, ry=80.0, rz=0.0)
+            rots[B["wrist_R"]] = euler_yxz(rx=0.0, ry=30.0, rz=30.0)
+            self._curl_fingers(rots, "R", 0.12)
+
             rots[B["leg_LD"]] = euler_yxz(rx=-10.0, rz=8.0)
             rots[B["knee_LD"]] = rot_x(24.0)
             rots[B["leg_RD"]] = euler_yxz(rx=-4.0, rz=-5.0)
             rots[B["knee_RD"]] = rot_x(12.0)
             self._set_tail(rots, lift=10.0, wag=30.0, phase=0.4, amp=10.0, wave_lift=0.0)
+            self._set_ears(rots, tilt_back=18.0)
+            self._set_hair_sway(rots, back_pitch=-10.0, sway=0.0)
         else:
-            # Variation 1: angled opposite way
-            tr[B["center"]] = (0.0, -8.3, 0.0)
-            rots[B["center"]] = euler_yxz(rx=-88.0, ry=-128.0, rz=-10.0)
-            rots[B["head"]] = euler_yxz(rx=12.0, ry=18.0, rz=-10.0)
-            rots[B["arm_L"]] = euler_yxz(rx=-10.0, ry=-18.0, rz=-20.0)
-            rots[B["elbow_L"]] = euler_yxz(rx=-18.0, ry=-32.0)
-            rots[B["arm_R"]] = euler_yxz(rx=10.0, ry=10.0, rz=12.0)
-            rots[B["elbow_R"]] = euler_yxz(rx=-10.0, ry=18.0)
-            rots[B["leg_LD"]] = euler_yxz(rx=-6.0, rz=5.0)
-            rots[B["knee_LD"]] = rot_x(14.0)
-            rots[B["leg_RD"]] = euler_yxz(rx=-14.0, rz=-8.0)
-            rots[B["knee_RD"]] = rot_x(28.0)
-            self._set_tail(rots, lift=10.0, wag=-30.0, phase=-0.4, amp=10.0, wave_lift=0.0)
+            # Variation 1: iconic Family Guy death pose lying on RIGHT shoulder (roll=44°),
+            # head turned completely away from camera (no face visible, dot_cam ≈ -0.94),
+            # left arm folded behind back with open palm facing camera, right arm flat on floor palm-up,
+            # right leg passing cleanly UNDERNEATH bent left leg, tail draped on floor clear of legs & arms.
+            tr[B["center"]] = (0.0, -7.8, 0.0)
+            rots[B["center"]] = rot_y(84.0) @ rot_x(88.0) @ rot_y(44.0)
+            rots[B["lower"]] = euler_yxz(rx=6.0, ry=8.0, rz=4.0)
+            rots[B["upper1"]] = euler_yxz(rx=4.0, ry=4.0, rz=-2.0)
+            rots[B["upper2"]] = euler_yxz(rx=4.0, ry=4.0, rz=-2.0)
+            rots[B["upper3"]] = euler_yxz(rx=2.0, ry=2.0, rz=-1.0)
+            rots[B["head"]] = euler_yxz(rx=14.0, ry=0.0, rz=-4.0)
 
-        self._set_ears(rots, tilt_back=18.0)
-        self._set_hair_sway(rots, back_pitch=-10.0, sway=0.0)
+            # LEFT arm (top): exact pose edited by user via HoloControlRig IK
+            # (elbow_L ≈ [2.56, 3.69, -1.21], wrist_L ≈ [1.64, 3.32, +1.13])
+            rots[B["sh_L"]] = euler_yxz(rx=-6.0, ry=16.0, rz=8.0)
+            rots[B["arm_L"]] = euler_yxz(rx=-13.11, ry=-18.34, rz=-27.53)
+            rots[B["elbow_L"]] = euler_yxz(rx=-49.74, ry=-132.96, rz=-50.49)
+            rots[B["wrist_L"]] = euler_yxz(rx=-41.27, ry=51.90, rz=-8.67)
+            self._curl_fingers(rots, "L", 0.14)
+
+            # RIGHT arm (floor shoulder y≈1.21): exact pose edited by user via HoloControlRig IK
+            # (elbow_R ≈ [5.01, 1.27, 3.92], wrist_R ≈ [2.51, 0.97, 4.28], 3.37u clear of tail)
+            rots[B["sh_R"]] = euler_yxz(rx=0.0, ry=-8.0, rz=-6.0)
+            rots[B["arm_R"]] = euler_yxz(rx=33.17, ry=-43.64, rz=-38.24)
+            rots[B["elbow_R"]] = euler_yxz(rx=-36.83, ry=57.62, rz=31.13)
+            rots[B["wrist_R"]] = euler_yxz(rx=20.54, ry=-2.69, rz=-11.55)
+            self._curl_fingers(rots, "R", 0.14)
+
+            # LEFT leg (TOP): adapted via exact anatomical 2-bone IK to user's foot placement & orientation
+            # (knee_LD ≈ [-2.68, 2.19, -3.68], ankle_LD ≈ [-4.76, 1.02, 0.38], pure single-axis knee hinge)
+            rots[B["leg_LD"]] = euler_yxz(rx=-34.58, ry=67.45, rz=-28.29)
+            rots[B["knee_LD"]] = euler_yxz(rx=102.43, ry=0.0, rz=0.0)
+            rots[B["ankle_LD"]] = euler_yxz(rx=22.82, ry=10.91, rz=-2.59)
+
+            # RIGHT leg (BOTTOM): extended flat on floor passing DIRECTLY UNDERNEATH left leg
+            rots[B["leg_RD"]] = euler_yxz(rx=-28.0, ry=10.0, rz=0.0)
+            rots[B["knee_RD"]] = euler_yxz(rx=16.0, ry=0.0, rz=4.0)
+            rots[B["ankle_RD"]] = euler_yxz(rx=22.0, ry=-15.0, rz=0.0)
+
+            # Tail draped naturally onto bottom-left floor (y ≈ 0.85..2.35), >2.5u clear of legs & >3.2u clear of R arm
+            rots[B["tail1"]] = euler_yxz(rx=12.0, ry=24.0, rz=-14.0)
+            rots[B["tail2"]] = euler_yxz(rx=4.0, ry=8.0, rz=-8.0)
+            rots[B["tail3"]] = euler_yxz(rx=4.0, ry=6.0, rz=-6.0)
+            rots[B["tail4"]] = euler_yxz(rx=0.0, ry=0.0, rz=0.0)
+            self._set_ears(rots, tilt_back=22.0)
+            # Positive back_pitch engages backpack tuck on T3/T4; negative sway drapes hair toward floor (-Y)
+            self._set_hair_sway(rots, back_pitch=6.0, sway=-16.0)
+
         skin, world = self.compute_skin_matrices(rots, tr)
         return skin, world, None
